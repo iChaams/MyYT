@@ -38,7 +38,7 @@
   .chip:hover { background:#3f3f3f; }
   .chip.active { background:var(--txt); color:#0f0f0f; }
 
-  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:32px 16px; }
+  #grid, #gridsaved { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:32px 16px; }
   .card { cursor:pointer; }
   .thumb { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:var(--bg2); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s; }
@@ -63,6 +63,7 @@
   #wleft { flex:1; min-width:0; }
   #pwrap { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:12px; overflow:hidden; }
   #pwrap iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  #wstatus { display:none; }
   #wtitle { font-size:20px; font-weight:600; margin:12px 0 4px; }
   #wstatus { color:#9c9; font-size:13px; }
   #side { width:402px; flex:none; background:var(--bg3); border:1px solid #303030; border-radius:12px; overflow:hidden;
@@ -99,6 +100,7 @@
 <nav class="chips" id="chips"></nav>
 <main id="home-view">
   <div id="grid"></div>
+  <div id="gridsaved" style="display:none"></div>
   <div id="msg">Recherche une playlist pour commencer.</div>
   <div id="more"></div>
 </main>
@@ -114,7 +116,6 @@
     <div id="pwrap"></div>
     <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><button class="chip" id="wprev" type="button" title="Précédent">&#9198; Précédent</button><button class="chip" id="wnext" type="button" title="Suivant">Suivant &#9197;</button><button class="chip" id="wsave"></button><span id="wstatus"></span></div>
     <div id="wtitle"></div>
-    <div id="wdbg" style="font:11px monospace;color:#888;margin-top:6px"></div>
   </div>
   <aside id="side"><h3 id="stitle">Playlist</h3><div id="items"></div></aside>
 </section>
@@ -146,7 +147,7 @@ TOPICS.forEach((t, i) => {
   b.onclick = () => {
     document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
     b.classList.add("active");
-    $("q").value = ""; startSearch("");
+    showAll();
   };
   $("chips").append(b);
 });
@@ -216,7 +217,7 @@ async function api(path, params) {
 function startSearch(q) {
   if (!signed()) { signIn(() => startSearch(q)); return; }
   backgroundWatch();
-  showingSaved = false; lastSearch = q; query = q; nextToken = ""; done = false;
+  showGrid(); lastSearch = q; query = q; nextToken = ""; done = false; snap = null;
   $("grid").replaceChildren();
   $("msg").textContent = "Chargement...";
   loadMore();
@@ -279,7 +280,7 @@ function card(d) {
   paint();
   star.onclick = e => {
     e.stopPropagation(); toggleSaved(d); paint();
-    if (showingSaved && !isSaved(d.id)) { c.remove(); if (!$("grid").children.length) $("msg").textContent = "Aucun favori."; }
+    if (showingSaved && !isSaved(d.id)) { c.remove(); if (!$("gridsaved").children.length) $("msg").textContent = "Aucun favori."; }
   };
   th.append(star);
   const m = document.createElement("div"); m.className = "meta";
@@ -308,11 +309,35 @@ function paintWatchSave() { $("wsave").textContent = curData && isSaved(curData.
 $("wsave").onclick = () => { if (curData) toggleSaved(curData); };
 
 function showSaved() {
-  backgroundWatch(); showingSaved = true; done = true; query = "";
-  $("grid").replaceChildren();
-  saved.forEach(d => $("grid").append(card(d)));
+  backgroundWatch();
+  if (!showingSaved) snap = { query, nextToken, done };
+  showingSaved = true; done = true; query = "";
+  $("grid").style.display = "none";
+  const g = $("gridsaved");
+  g.style.display = "";
+  g.replaceChildren();
+  saved.forEach(d => g.append(card(d)));
   $("msg").textContent = saved.length ? "" : "Aucun favori : clique sur l'étoile d'une playlist pour la sauvegarder.";
   $("more").textContent = "";
+}
+
+let snap = null;
+function showGrid() {
+  showingSaved = false;
+  $("grid").style.display = ""; $("gridsaved").style.display = "none";
+}
+
+// « Tout » : réaffiche les derniers résultats sans les recharger
+function showAll() {
+  backgroundWatch();
+  if (!showingSaved && $("grid").children.length) return;
+  showGrid();
+  if (snap && $("grid").children.length) {
+    ({ query, nextToken, done } = snap);
+    $("q").value = lastSearch;
+    $("msg").textContent = "";
+    $("more").textContent = done ? "" : "Chargement...";
+  } else startSearch("");
 }
 
 new IntersectionObserver(es => { if (es[0].isIntersecting) loadMore(); }, { rootMargin: "600px" }).observe($("more"));
@@ -397,7 +422,7 @@ function load() {
       hostIdx = 0; load();
     }
   }, 6000);
-  $("wstatus").textContent = "Lecture via " + HOSTS[hostIdx] + "/";
+  $("wstatus").textContent = "";
 }
 
 let readyTimer = 0;
@@ -447,7 +472,6 @@ function watch() {
   setInterval(() => {
     if (!player || !player.getVideoData) return;
     const ad = isAd();
-    $("wdbg").textContent = dbg;
     if (ad) {
       if (Date.now() - lastReload > 3000) {
         lastReload = Date.now(); failedReloads++; unstartedSince = 0;
