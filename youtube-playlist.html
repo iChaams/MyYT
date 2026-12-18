@@ -103,6 +103,7 @@
     <div id="pwrap"></div>
     <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><button class="chip" id="wsave"></button><span id="wstatus"></span></div>
     <div id="wtitle"></div>
+    <div id="wdbg" style="font:11px monospace;color:#888;margin-top:6px"></div>
   </div>
   <aside id="side"><h3 id="stitle">Playlist</h3><div id="items"></div></aside>
 </section>
@@ -363,10 +364,21 @@ function load() {
   f.src = HOSTS[hostIdx] + "/embed?" + q;
   $("pwrap").replaceChildren(f);
   player = new YT.Player(f, { events: { onReady, onError } });
+  clearTimeout(readyTimer);
+  readyTimer = setTimeout(() => {
+    if (hostIdx === 1) {
+      $("wstatus").textContent = "Hôte avec point sans réponse, retour à l'hôte normal";
+      hostIdx = 0; load();
+    }
+  }, 6000);
   $("wstatus").textContent = "Lecture via " + HOSTS[hostIdx] + "/";
 }
 
-function onReady() { if (!watching) { watching = true; watch(); } }
+let readyTimer = 0;
+function onReady() {
+  clearTimeout(readyTimer);
+  if (!watching) { watching = true; watch(); }
+}
 
 function onError(e) {
   if (location.protocol === "file:")
@@ -382,16 +394,27 @@ function isAd() {
   try {
     const list = player.getPlaylist() || [];
     const idx = player.getPlaylistIndex();
-    const cur = player.getVideoData().video_id;
-    return list.length > 0 && idx >= 0 && cur && list[idx] !== cur;
-  } catch (e) { return false; }
+    const d = player.getVideoData() || {};
+    const url = player.getVideoUrl() || "";
+    const expected = list[idx];
+    dbg = "idx=" + idx + " attendu=" + expected + " vid=" + d.video_id + " etat=" + player.getPlayerState() +
+          " duree=" + Math.round(player.getDuration()) + " titre=" + (d.title || "(vide)");
+    // 1) l'ID joué n'est pas celui de la playlist ; 2) l'URL ne contient pas l'ID attendu ; 3) pas de titre pendant la lecture
+    if (expected && d.video_id && d.video_id !== expected) return true;
+    if (expected && url && url.indexOf("v=") > -1 && url.indexOf(expected) === -1) return true;
+    return false;
+  } catch (e) { dbg = "erreur " + e.message; return false; }
 }
+
+let dbg = "";
 
 let shown = -1;
 function watch() {
   setInterval(() => {
     if (!player || !player.getVideoData) return;
-    if (isAd()) {
+    const ad = isAd();
+    $("wdbg").textContent = dbg;
+    if (ad) {
       if (Date.now() - lastReload > 3000) {
         lastReload = Date.now();
         resumeIndex = player.getPlaylistIndex();
