@@ -452,11 +452,17 @@ function isAd() {
     // l'ID joué (ou l'URL) ne correspond pas à l'entrée de la playlist
     if (expected && d.video_id && d.video_id !== expected) return true;
     if (expected && url && url.indexOf("v=") > -1 && url.indexOf(expected) === -1) return true;
+    // pendant une pub, l'état reste « non démarré » ou « chargement » alors que la vidéo est celle de la playlist
+    const st = player.getPlayerState();
+    if (st === -1 || st === 3 || st === 5) {
+      if (!unstartedSince) unstartedSince = Date.now();
+      if (Date.now() - unstartedSince > 3000) return true;
+    } else unstartedSince = 0;
     return false;
   } catch (e) { dbg = "erreur " + e.message; return false; }
 }
 
-let dbg = "";
+let dbg = "", unstartedSince = 0, lastAdIdx = -1;
 
 let shown = -1;
 function watch() {
@@ -465,9 +471,11 @@ function watch() {
     const ad = isAd();
     if (DEBUG) $("wdbg").textContent = dbg;
     if (ad) {
-      if (Date.now() - lastReload > 3000) {
-        lastReload = Date.now();
-        resumeIndex = player.getPlaylistIndex();
+      // un seul rechargement par vidéo : pas de boucle
+      const cur = player.getPlaylistIndex();
+      if (cur !== lastAdIdx && Date.now() - lastReload > 3000) {
+        lastReload = Date.now(); lastAdIdx = cur; unstartedSince = 0;
+        resumeIndex = cur;
         hostIdx = 1 - hostIdx;
         load();
       }
