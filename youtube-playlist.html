@@ -402,11 +402,18 @@ function isAd() {
     // 1) l'ID joué n'est pas celui de la playlist ; 2) l'URL ne contient pas l'ID attendu ; 3) pas de titre pendant la lecture
     if (expected && d.video_id && d.video_id !== expected) return true;
     if (expected && url && url.indexOf("v=") > -1 && url.indexOf(expected) === -1) return true;
+    // 3) pendant une pub, l'état reste « non démarré » (-1) alors que la vidéo est celle de la playlist
+    const st = player.getPlayerState();
+    if (st === 1) { failedReloads = 0; unstartedSince = 0; }
+    else if (st === -1) {
+      if (!unstartedSince) unstartedSince = Date.now();
+      if (Date.now() - unstartedSince > 2500 && failedReloads < 3) return true;
+    } else unstartedSince = 0;
     return false;
   } catch (e) { dbg = "erreur " + e.message; return false; }
 }
 
-let dbg = "";
+let dbg = "", unstartedSince = 0, failedReloads = 0;
 
 let shown = -1;
 function watch() {
@@ -416,7 +423,7 @@ function watch() {
     $("wdbg").textContent = dbg;
     if (ad) {
       if (Date.now() - lastReload > 3000) {
-        lastReload = Date.now();
+        lastReload = Date.now(); failedReloads++; unstartedSince = 0;
         resumeIndex = player.getPlaylistIndex();
         hostIdx = 1 - hostIdx;
         $("wstatus").textContent = "Pub détectée → rechargement via " + HOSTS[hostIdx] + "/";
