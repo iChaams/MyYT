@@ -129,8 +129,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const API = "https://www.googleapis.com/youtube/v3/";
-// Hôte 0 : lecteur sans cookies (moins de pubs ciblées) ; hôte 1 : repli sur youtube.com
-const HOSTS = ["https://www.youtube-nocookie.com", "https://www.youtube.com"];
+// Hôte 0 : youtube.com ; hôte 1 : youtube.com. (avec point final)
+const HOSTS = ["https://www.youtube.com", "https://www.youtube.com."];
 const TOPICS = ["Tout"];
 let query = "", lastSearch = "", nextToken = "", loading = false, done = true;
 const DEBUG = /[?&]debug\b/.test(location.search);
@@ -418,19 +418,24 @@ function load() {
   f.src = HOSTS[hostIdx] + "/embed?" + q;
   $("pwrap").replaceChildren(f);
   player = new YT.Player(f, { events: { onReady, onError } });
+  clearTimeout(readyTimer);
+  readyTimer = setTimeout(() => {
+    if (hostIdx === 1) { hostIdx = 0; load(); }
+  }, 6000);
   $("wstatus").textContent = "";
 }
 
+let readyTimer = 0;
 function onReady() {
+  clearTimeout(readyTimer);
   if (!watching) { watching = true; watch(); }
 }
 
 function onError(e) {
   if (location.protocol === "file:")
     $("wstatus").textContent = "Erreur " + e.data + " : lance la page via lancer-youtube.bat (pas en double-clic sur le .html)";
-  else if (hostIdx === 0) {
-    hostIdx = 1; load();
-  } else $("wstatus").textContent = "Erreur " + e.data;
+  else if (hostIdx === 1) { hostIdx = 0; load(); }
+  else $("wstatus").textContent = "Erreur " + e.data;
 }
 
 // Pub = l'ID vidéo en cours ne correspond pas à l'entrée de la playlist
@@ -444,22 +449,14 @@ function isAd() {
     dbg = "idx=" + idx + " attendu=" + expected + " vid=" + d.video_id + " etat=" + player.getPlayerState() +
           " duree=" + Math.round(player.getDuration()) + " t=" + Math.round(player.getCurrentTime()) +
           " url=" + url.replace(/^https?:\/\/[^/]+/, "") + " titre=" + (d.title || "(vide)");
-    // 1) l'ID joué n'est pas celui de la playlist ; 2) l'URL ne contient pas l'ID attendu ; 3) pas de titre pendant la lecture
+    // l'ID joué (ou l'URL) ne correspond pas à l'entrée de la playlist
     if (expected && d.video_id && d.video_id !== expected) return true;
     if (expected && url && url.indexOf("v=") > -1 && url.indexOf(expected) === -1) return true;
-    // 3) pendant une pub, l'état reste « non démarré » (-1) alors que la vidéo est celle de la playlist
-    const st = player.getPlayerState();
-    if (st === 1) { failedReloads = 0; unstartedSince = 0; }
-    else if (st === -1 || st === 3 || st === 5) {
-      if (!unstartedSince) unstartedSince = Date.now();
-      if (Date.now() - unstartedSince > 3000 && failedReloads < 3) return true;
-    } else unstartedSince = 0;
-    dbg += " | sansLecture=" + (unstartedSince ? Math.round((Date.now() - unstartedSince) / 1000) : 0) + "s essais=" + failedReloads;
     return false;
   } catch (e) { dbg = "erreur " + e.message; return false; }
 }
 
-let dbg = "", unstartedSince = 0, failedReloads = 0;
+let dbg = "";
 
 let shown = -1;
 function watch() {
@@ -467,7 +464,15 @@ function watch() {
     if (!player || !player.getVideoData) return;
     const ad = isAd();
     if (DEBUG) $("wdbg").textContent = dbg;
-    if (ad) return;
+    if (ad) {
+      if (Date.now() - lastReload > 3000) {
+        lastReload = Date.now();
+        resumeIndex = player.getPlaylistIndex();
+        hostIdx = 1 - hostIdx;
+        load();
+      }
+      return;
+    }
     try {
       const i = player.getPlaylistIndex();
       if (i !== shown && i >= 0) {
