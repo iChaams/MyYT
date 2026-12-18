@@ -27,8 +27,13 @@
   .iconbtn { background:none; border:0; color:var(--txt); font-size:20px; width:40px; height:40px; border-radius:50%; }
   .iconbtn:hover { background:var(--bg2); }
 
-  main { padding:72px 24px 24px; }
-  .chips { display:flex; gap:12px; margin-bottom:16px; overflow-x:auto; }
+  main { padding:116px 24px 72px; }
+  .chips { position:fixed; top:56px; left:0; right:0; height:48px; background:var(--bg); z-index:9; display:flex; gap:12px; padding:8px 24px; overflow-x:auto; }
+  #watch.on.bg { position:fixed; left:-10000px; top:0; width:1200px; }
+  #mini { display:none; position:fixed; left:0; right:0; bottom:0; z-index:20; background:var(--bg3); border-top:1px solid #303030;
+          align-items:center; gap:12px; padding:8px 24px; }
+  #mini.on { display:flex; }
+  #mini span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .chip { background:var(--bg2); border:0; color:var(--txt); border-radius:8px; padding:0 12px; height:32px; font-size:14px; white-space:nowrap; }
   .chip:hover { background:#3f3f3f; }
   .chip.active { background:var(--txt); color:#0f0f0f; }
@@ -53,7 +58,7 @@
   #more { height:60px; text-align:center; color:var(--txt2); padding:20px; }
   #msg { text-align:center; color:var(--txt2); margin-top:80px; }
 
-  #watch { display:none; padding:72px 24px 24px; gap:24px; }
+  #watch { display:none; padding:116px 24px 24px; gap:24px; }
   #watch.on { display:flex; }
   #wleft { flex:1; min-width:0; }
   #pwrap { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:12px; overflow:hidden; }
@@ -61,7 +66,7 @@
   #wtitle { font-size:20px; font-weight:600; margin:12px 0 4px; }
   #wstatus { color:#9c9; font-size:13px; }
   #side { width:402px; flex:none; background:var(--bg3); border:1px solid #303030; border-radius:12px; overflow:hidden;
-          display:flex; flex-direction:column; max-height:calc(100vh - 96px); }
+          display:flex; flex-direction:column; max-height:calc(100vh - 140px); }
   #side h3 { margin:0; padding:12px 16px; font-size:18px; border-bottom:1px solid #303030; }
   #items { overflow-y:auto; }
   .it { display:flex; gap:8px; padding:8px; cursor:pointer; align-items:center; }
@@ -91,17 +96,23 @@
   <div class="right"><button class="btn" id="cfg" style="background:transparent;border:1px solid #3f3f3f;color:var(--blue)">Se connecter</button></div>
 </header>
 
+<nav class="chips" id="chips"></nav>
 <main id="home-view">
-  <div class="chips" id="chips"></div>
   <div id="grid"></div>
   <div id="msg">Recherche une playlist pour commencer.</div>
   <div id="more"></div>
 </main>
 
+<div id="mini"><span id="minitxt">En lecture</span>
+  <button class="btn sec" id="mprev" type="button" title="Précédent">&#9198;</button>
+  <button class="btn sec" id="mnext" type="button" title="Suivant">&#9197;</button>
+  <button class="btn" id="miniback" type="button">Retour au lecteur</button>
+  <button class="btn sec" id="ministop" type="button">Arrêter</button></div>
+
 <section id="watch">
   <div id="wleft">
     <div id="pwrap"></div>
-    <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><button class="chip" id="wsave"></button><span id="wstatus"></span></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><button class="chip" id="wprev" type="button" title="Précédent">&#9198; Précédent</button><button class="chip" id="wnext" type="button" title="Suivant">Suivant &#9197;</button><button class="chip" id="wsave"></button><span id="wstatus"></span></div>
     <div id="wtitle"></div>
     <div id="wdbg" style="font:11px monospace;color:#888;margin-top:6px"></div>
   </div>
@@ -153,7 +164,7 @@ $("search").addEventListener("submit", e => {
   if (id) return openPlaylist(id, "");
   startSearch(v);
 });
-$("home").onclick = () => { closeWatch(); };
+$("home").onclick = () => { backgroundWatch(); };
 $("cfg").onclick = () => signIn();
 
 // ---------- authentification Google (OAuth, pas de clé API) ----------
@@ -204,7 +215,7 @@ async function api(path, params) {
 
 function startSearch(q) {
   if (!signed()) { signIn(() => startSearch(q)); return; }
-  closeWatch();
+  backgroundWatch();
   showingSaved = false; lastSearch = q; query = q; nextToken = ""; done = false;
   $("grid").replaceChildren();
   $("msg").textContent = "Chargement...";
@@ -297,7 +308,7 @@ function paintWatchSave() { $("wsave").textContent = curData && isSaved(curData.
 $("wsave").onclick = () => { if (curData) toggleSaved(curData); };
 
 function showSaved() {
-  closeWatch(); showingSaved = true; done = true; query = "";
+  backgroundWatch(); showingSaved = true; done = true; query = "";
   $("grid").replaceChildren();
   saved.forEach(d => $("grid").append(card(d)));
   $("msg").textContent = saved.length ? "" : "Aucun favori : clique sur l'étoile d'une playlist pour la sauvegarder.";
@@ -311,15 +322,30 @@ function openPlaylist(id, title, data) {
   listId = id; resumeIndex = 0; hostIdx = 0;
   curData = data || saved.find(x => x.id === id) || { id, title: title || id, channel: "", year: "", thumb: "", count: null };
   paintWatchSave();
-  $("home-view").style.display = "none"; $("watch").classList.add("on");
+  $("home-view").style.display = "none"; $("watch").classList.add("on"); $("watch").classList.remove("bg"); $("mini").classList.remove("on");
   $("wtitle").textContent = title; $("stitle").textContent = title || "Playlist";
   loadItems(); load();
   window.scrollTo(0, 0);
 }
 
+// Quitte le lecteur pour la liste sans arrêter la lecture
+function backgroundWatch() {
+  if (!player) return closeWatch();
+  $("watch").classList.add("bg"); $("home-view").style.display = ""; $("mini").classList.add("on");
+  $("minitxt").textContent = "En lecture : " + ($("wtitle").textContent || (curData && curData.title) || "");
+}
+$("miniback").onclick = () => {
+  $("watch").classList.remove("bg"); $("home-view").style.display = "none"; $("mini").classList.remove("on"); window.scrollTo(0, 0);
+};
+$("ministop").onclick = () => closeWatch();
+
+const step = dir => { try { if (player) dir < 0 ? player.previousVideo() : player.nextVideo(); } catch (e) {} };
+["wprev", "mprev"].forEach(i => $(i).onclick = () => step(-1));
+["wnext", "mnext"].forEach(i => $(i).onclick = () => step(1));
+
 function closeWatch() {
   if (player) { try { player.destroy(); } catch (e) {} player = null; }
-  $("pwrap").replaceChildren(); $("watch").classList.remove("on"); $("home-view").style.display = "";
+  $("pwrap").replaceChildren(); $("watch").classList.remove("on", "bg"); $("mini").classList.remove("on"); $("home-view").style.display = "";
 }
 
 async function loadItems() {
@@ -405,10 +431,11 @@ function isAd() {
     // 3) pendant une pub, l'état reste « non démarré » (-1) alors que la vidéo est celle de la playlist
     const st = player.getPlayerState();
     if (st === 1) { failedReloads = 0; unstartedSince = 0; }
-    else if (st === -1) {
+    else if (st === -1 || st === 3 || st === 5) {
       if (!unstartedSince) unstartedSince = Date.now();
-      if (Date.now() - unstartedSince > 2500 && failedReloads < 3) return true;
+      if (Date.now() - unstartedSince > 3000 && failedReloads < 3) return true;
     } else unstartedSince = 0;
+    dbg += " | sansLecture=" + (unstartedSince ? Math.round((Date.now() - unstartedSince) / 1000) : 0) + "s essais=" + failedReloads;
     return false;
   } catch (e) { dbg = "erreur " + e.message; return false; }
 }
