@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Playlist</title>
+<style>
+  :root { --bg:#0f0f0f; --bg2:#272727; --bg3:#181818; --txt:#f1f1f1; --txt2:#aaa; --red:#f00; --blue:#3ea6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:Roboto,Arial,sans-serif; }
+  button { font-family:inherit; cursor:pointer; }
+
+  header { position:fixed; top:0; left:0; right:0; height:56px; background:var(--bg); display:flex;
+           align-items:center; justify-content:space-between; padding:0 16px; z-index:10; }
+  .logo { display:flex; align-items:center; gap:4px; font-weight:700; font-size:20px; letter-spacing:-1px; cursor:pointer; min-width:120px; white-space:nowrap; }
+  .logo .ico { background:var(--red); width:28px; height:20px; border-radius:6px; position:relative; }
+  .logo .ico::after { content:""; position:absolute; left:11px; top:5px; border-left:8px solid #fff;
+                      border-top:5px solid transparent; border-bottom:5px solid transparent; }
+  .searchbar { display:flex; flex:0 1 640px; }
+  .searchbar input { flex:1; height:40px; background:#121212; border:1px solid #303030; border-radius:40px 0 0 40px;
+                     padding:0 16px; color:var(--txt); font-size:16px; outline:none; }
+  .searchbar input:focus { border-color:#1c62b9; }
+  .searchbar button { width:64px; height:40px; background:var(--bg2); border:1px solid #303030; border-left:0;
+                      border-radius:0 40px 40px 0; color:var(--txt); font-size:18px; }
+  .right { min-width:120px; display:flex; justify-content:flex-end; }
+  .iconbtn { background:none; border:0; color:var(--txt); font-size:20px; width:40px; height:40px; border-radius:50%; }
+  .iconbtn:hover { background:var(--bg2); }
+
+  main { padding:72px 24px 24px; }
+  .chips { display:flex; gap:12px; margin-bottom:16px; overflow-x:auto; }
+  .chip { background:var(--bg2); border:0; color:var(--txt); border-radius:8px; padding:0 12px; height:32px; font-size:14px; white-space:nowrap; }
+  .chip:hover { background:#3f3f3f; }
+  .chip.active { background:var(--txt); color:#0f0f0f; }
+
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:32px 16px; }
+  .card { cursor:pointer; }
+  .thumb { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:var(--bg2); }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s; }
+  .card:hover .thumb img { transform:scale(1.03); }
+  .count { position:absolute; right:0; top:0; bottom:0; width:40%; background:rgba(0,0,0,.8);
+           display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:14px; }
+  .badge { position:absolute; right:6px; bottom:6px; background:rgba(0,0,0,.8); padding:2px 5px; border-radius:4px; font-size:12px; font-weight:500; }
+  .star { position:absolute; left:8px; top:8px; width:32px; height:32px; border-radius:50%; border:0; background:rgba(0,0,0,.65);
+          color:#fff; font-size:18px; opacity:0; transition:opacity .15s; }
+  .card:hover .star, .star.on { opacity:1; }
+  .star.on { color:#fc0; }
+  .meta { display:flex; gap:12px; margin-top:12px; }
+  .avatar { width:36px; height:36px; border-radius:50%; background:#3f3f3f; flex:none; display:flex;
+            align-items:center; justify-content:center; font-weight:700; }
+  .title { font-size:16px; font-weight:500; line-height:22px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .sub { color:var(--txt2); font-size:14px; line-height:20px; margin-top:4px; }
+  #more { height:60px; text-align:center; color:var(--txt2); padding:20px; }
+  #msg { text-align:center; color:var(--txt2); margin-top:80px; }
+
+  #watch { display:none; padding:72px 24px 24px; gap:24px; }
+  #watch.on { display:flex; }
+  #wleft { flex:1; min-width:0; }
+  #pwrap { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:12px; overflow:hidden; }
+  #pwrap iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  #wtitle { font-size:20px; font-weight:600; margin:12px 0 4px; }
+  #wstatus { color:#9c9; font-size:13px; }
+  #side { width:402px; flex:none; background:var(--bg3); border:1px solid #303030; border-radius:12px; overflow:hidden;
+          display:flex; flex-direction:column; max-height:calc(100vh - 96px); }
+  #side h3 { margin:0; padding:12px 16px; font-size:18px; border-bottom:1px solid #303030; }
+  #items { overflow-y:auto; }
+  .it { display:flex; gap:8px; padding:8px; cursor:pointer; align-items:center; }
+  .it:hover { background:#272727; }
+  .it.cur { background:#3f3f3f; }
+  .it .n { width:20px; text-align:center; color:var(--txt2); font-size:12px; flex:none; }
+  .it img { width:100px; aspect-ratio:16/9; object-fit:cover; border-radius:8px; flex:none; }
+  .it .t { font-size:14px; font-weight:500; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .it .c { font-size:12px; color:var(--txt2); }
+  @media (max-width:1000px) { #watch.on { flex-direction:column; } #side { width:100%; } .right,.logo { min-width:0; } }
+
+  dialog { background:var(--bg3); color:var(--txt); border:1px solid #303030; border-radius:12px; padding:24px; width:min(480px,90vw); }
+  dialog::backdrop { background:rgba(0,0,0,.7); }
+  dialog input { width:100%; height:40px; margin:12px 0; background:#121212; border:1px solid #303030; border-radius:8px; color:var(--txt); padding:0 12px; }
+  dialog p { color:var(--txt2); font-size:14px; line-height:20px; }
+  .btn { background:var(--blue); color:#0f0f0f; border:0; border-radius:18px; height:36px; padding:0 16px; font-weight:500; }
+  .btn.sec { background:transparent; color:var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" id="home"><div class="ico"></div>YouTube Playlist</div>
+  <form class="searchbar" id="search">
+    <input id="q" placeholder="Rechercher une playlist ou coller une URL" autocomplete="off">
+    <button title="Rechercher">&#128269;</button>
+  </form>
+  <div class="right"><button class="btn" id="cfg" style="background:transparent;border:1px solid #3f3f3f;color:var(--blue)">Se connecter</button></div>
+</header>
+
+<main id="home-view">
+  <div class="chips" id="chips"></div>
+  <div id="grid"></div>
+  <div id="msg">Recherche une playlist pour commencer.</div>
+  <div id="more"></div>
+</main>
+
+<section id="watch">
+  <div id="wleft">
+    <div id="pwrap"></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><button class="chip" id="wsave"></button><span id="wstatus"></span></div>
+    <div id="wtitle"></div>
+  </div>
+  <aside id="side"><h3 id="stitle">Playlist</h3><div id="items"></div></aside>
+</section>
+
+<dialog id="dlg" hidden></dialog>
+
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $ = id => document.getElementById(id);
+const API = "https://www.googleapis.com/youtube/v3/";
+const HOSTS = ["https://www.youtube.com", "https://www.youtube.com."];
+const TOPICS = ["Tout"];
+let query = "", lastSearch = "", nextToken = "", loading = false, done = true;
+let player = null, listId = null, hostIdx = 0, resumeIndex = 0, lastReload = 0, watching = false, items = [];
+
+// ---------- recherche ----------
+const fav = document.createElement("button");
+fav.className = "chip"; fav.id = "favchip";
+fav.onclick = () => {
+  document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+  fav.classList.add("active"); $("q").value = ""; showSaved();
+};
+$("chips").append(fav);
+TOPICS.forEach((t, i) => {
+  const b = document.createElement("button");
+  b.className = "chip" + (i ? "" : " active"); b.textContent = t;
+  b.onclick = () => {
+    document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+    b.classList.add("active");
+    $("q").value = ""; startSearch("");
+  };
+  $("chips").append(b);
+});
+
+function parseList(v) {
+  try { const l = new URL(v).searchParams.get("list"); if (l) return l; } catch (e) {}
+  return /^(PL|UU|OL|RD|FL)[\w-]{10,}$/.test(v) ? v : null;
+}
+
+$("search").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = $("q").value.trim();
+  if (!v) return;
+  const id = parseList(v);
+  if (id) return openPlaylist(id, "");
+  startSearch(v);
+});
+$("home").onclick = () => { closeWatch(); };
+$("cfg").onclick = () => signIn();
+
+// ---------- authentification Google (OAuth, pas de clé API) ----------
+let token = "", tokenExp = 0, tokenClient = null, pending = null;
+try {
+  const s = JSON.parse(localStorage.getItem("yt_token") || "null");
+  if (s && s.exp > Date.now() + 60000) { token = s.token; tokenExp = s.exp; }
+} catch (e) {}
+const signed = () => token && tokenExp > Date.now() + 30000;
+function updateBtn() { $("cfg").textContent = signed() ? "Connecté" : "Se connecter"; }
+$("cfg").onclick = () => { localStorage.removeItem("yt_authed"); signIn(); };
+
+function signIn(then) {
+  if (!window.YT_CLIENT_ID) { $("msg").textContent = "Renseigne YT_CLIENT_ID dans config.js"; return; }
+  if (!window.google || !google.accounts) { $("msg").textContent = "Service Google non chargé, réessaie."; return; }
+  pending = then || null;
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: window.YT_CLIENT_ID,
+    scope: "https://www.googleapis.com/auth/youtube.readonly",
+    callback: r => {
+      if (r.error) {
+        localStorage.removeItem("yt_authed");
+        $("msg").textContent = "Connexion refusée : " + r.error + " — clique sur Se connecter"; return;
+      }
+      localStorage.setItem("yt_authed", "1");
+      token = r.access_token; tokenExp = Date.now() + r.expires_in * 1000;
+      localStorage.setItem("yt_token", JSON.stringify({ token, exp: tokenExp }));
+      updateBtn();
+      const p = pending; pending = null; if (p) p();
+    }
+  });
+  tokenClient.requestAccessToken({ prompt: localStorage.getItem("yt_authed") ? "none" : "select_account" });
+}
+
+// Renouvellement silencieux : plus de choix de compte une fois autorisé
+function refreshSilently() { if (!signed() && localStorage.getItem("yt_authed")) signIn(); }
+document.addEventListener("pointerdown", refreshSilently, { once: true });
+setInterval(() => { if (tokenExp && tokenExp - Date.now() < 300000) signIn(); }, 60000);
+
+async function api(path, params) {
+  if (!signed()) throw new Error("Non connecté");
+  const r = await fetch(API + path + "?" + new URLSearchParams(params), { headers: { Authorization: "Bearer " + token } });
+  const j = await r.json();
+  if (r.status === 401) { token = ""; localStorage.removeItem("yt_token"); updateBtn(); }
+  if (!r.ok) throw new Error(j.error ? j.error.message : r.status);
+  return j;
+}
+
+function startSearch(q) {
+  if (!signed()) { signIn(() => startSearch(q)); return; }
+  closeWatch();
+  showingSaved = false; lastSearch = q; query = q; nextToken = ""; done = false;
+  $("grid").replaceChildren();
+  $("msg").textContent = "Chargement...";
+  loadMore();
+}
+
+async function loadMore() {
+  if (loading || done) return;
+  loading = true;
+  try {
+    let j, counts = {};
+    if (query) {
+      const p = { part: "snippet", type: "playlist", maxResults: 50, q: query };
+      if (nextToken) p.pageToken = nextToken;
+      j = await api("search", p);
+      try {
+        const d = await api("playlists", { part: "contentDetails", id: j.items.map(i => i.id.playlistId).join(","), maxResults: 50 });
+        d.items.forEach(x => counts[x.id] = x.contentDetails.itemCount);
+      } catch (e) {}
+    } else {
+      // « Tout » : toutes les playlists de mon compte
+      const p = { part: "snippet,contentDetails", mine: "true", maxResults: 50 };
+      if (nextToken) p.pageToken = nextToken;
+      const r = await api("playlists", p);
+      j = { nextPageToken: r.nextPageToken, items: r.items.map(x => ({ id: { playlistId: x.id }, snippet: x.snippet })) };
+      r.items.forEach(x => counts[x.id] = x.contentDetails.itemCount);
+    }
+    nextToken = j.nextPageToken || ""; if (!nextToken) done = true;
+    j.items.forEach(it => $("grid").append(card(toData(it, counts[it.id.playlistId]))));
+    $("msg").textContent = $("grid").children.length ? "" : "Aucun résultat.";
+    $("more").textContent = done ? "" : "Chargement...";
+  } catch (e) {
+    $("msg").textContent = "Erreur : " + e.message; done = true;
+  }
+  loading = false;
+}
+
+function toData(it, n) {
+  const s = it.snippet, th = s.thumbnails || {};
+  const best = th.high || th.medium || th.default;
+  return { id: it.id.playlistId, title: s.title, channel: s.channelTitle, year: new Date(s.publishedAt).getFullYear(),
+           thumb: best ? best.url : "", count: n == null ? null : n };
+}
+
+function card(d) {
+  const c = document.createElement("div");
+  c.className = "card"; c.dataset.id = d.id;
+  const th = document.createElement("div"); th.className = "thumb";
+  const img = document.createElement("img");
+  img.src = d.thumb; img.loading = "lazy";
+  th.append(img);
+  if (d.count != null) {
+    const k = document.createElement("div"); k.className = "count";
+    k.textContent = d.count + " vidéos"; th.append(k);
+  } else {
+    const k = document.createElement("div"); k.className = "badge"; k.textContent = "PLAYLIST"; th.append(k);
+  }
+  const star = document.createElement("button");
+  star.className = "star"; star.title = "Sauvegarder / retirer des favoris";
+  const paint = () => { const on = isSaved(d.id); star.textContent = on ? "\u2605" : "\u2606"; star.classList.toggle("on", on); };
+  paint();
+  star.onclick = e => {
+    e.stopPropagation(); toggleSaved(d); paint();
+    if (showingSaved && !isSaved(d.id)) { c.remove(); if (!$("grid").children.length) $("msg").textContent = "Aucun favori."; }
+  };
+  th.append(star);
+  const m = document.createElement("div"); m.className = "meta";
+  const a = document.createElement("div"); a.className = "avatar"; a.textContent = (d.channel || "?")[0].toUpperCase();
+  const t = document.createElement("div");
+  const tt = document.createElement("div"); tt.className = "title"; tt.textContent = d.title;
+  const ss = document.createElement("div"); ss.className = "sub";
+  ss.textContent = d.channel + " • Playlist • " + d.year;
+  t.append(tt, ss); m.append(a, t); c.append(th, m);
+  c.onclick = () => openPlaylist(d.id, d.title, d);
+  return c;
+}
+
+// ---------- favoris (localStorage) ----------
+let saved = [];
+try { saved = JSON.parse(localStorage.getItem("yt_saved") || "[]"); } catch (e) {}
+let showingSaved = false, curData = null;
+const isSaved = id => saved.some(x => x.id === id);
+function toggleSaved(d) {
+  saved = isSaved(d.id) ? saved.filter(x => x.id !== d.id) : [d, ...saved];
+  localStorage.setItem("yt_saved", JSON.stringify(saved));
+  updateFavChip(); paintWatchSave();
+}
+function updateFavChip() { $("favchip").textContent = "\u2605 Favoris (" + saved.length + ")"; }
+function paintWatchSave() { $("wsave").textContent = curData && isSaved(curData.id) ? "\u2605 Sauvegardée" : "\u2606 Sauvegarder"; }
+$("wsave").onclick = () => { if (curData) toggleSaved(curData); };
+
+function showSaved() {
+  closeWatch(); showingSaved = true; done = true; query = "";
+  $("grid").replaceChildren();
+  saved.forEach(d => $("grid").append(card(d)));
+  $("msg").textContent = saved.length ? "" : "Aucun favori : clique sur l'étoile d'une playlist pour la sauvegarder.";
+  $("more").textContent = "";
+}
+
+new IntersectionObserver(es => { if (es[0].isIntersecting) loadMore(); }, { rootMargin: "600px" }).observe($("more"));
+
+// ---------- lecture ----------
+function openPlaylist(id, title, data) {
+  listId = id; resumeIndex = 0; hostIdx = 0;
+  curData = data || saved.find(x => x.id === id) || { id, title: title || id, channel: "", year: "", thumb: "", count: null };
+  paintWatchSave();
+  $("home-view").style.display = "none"; $("watch").classList.add("on");
+  $("wtitle").textContent = title; $("stitle").textContent = title || "Playlist";
+  loadItems(); load();
+  window.scrollTo(0, 0);
+}
+
+function closeWatch() {
+  if (player) { try { player.destroy(); } catch (e) {} player = null; }
+  $("pwrap").replaceChildren(); $("watch").classList.remove("on"); $("home-view").style.display = "";
+}
+
+async function loadItems() {
+  items = []; $("items").replaceChildren();
+  if (!signed()) return;
+  try {
+    let tok = "";
+    do {
+      const p = { part: "snippet", playlistId: listId, maxResults: 50 };
+      if (tok) p.pageToken = tok;
+      const j = await api("playlistItems", p);
+      items.push(...j.items); tok = j.nextPageToken || "";
+    } while (tok && items.length < 500);
+    items.forEach((it, i) => {
+      const s = it.snippet, d = document.createElement("div");
+      d.className = "it"; d.dataset.i = i;
+      const n = document.createElement("div"); n.className = "n"; n.textContent = i + 1;
+      const th = s.thumbnails && (s.thumbnails.medium || s.thumbnails.default);
+      const img = document.createElement("img"); if (th) img.src = th.url; img.loading = "lazy";
+      const w = document.createElement("div");
+      const t = document.createElement("div"); t.className = "t"; t.textContent = s.title;
+      const c = document.createElement("div"); c.className = "c"; c.textContent = s.videoOwnerChannelTitle || "";
+      w.append(t, c); d.append(n, img, w);
+      d.onclick = () => { resumeIndex = i; hostIdx = 0; load(); };
+      $("items").append(d);
+    });
+  } catch (e) { $("wstatus").textContent = "Liste indisponible : " + e.message; }
+}
+
+function load() {
+  if (!window.YT || !YT.Player || !listId) return;
+  if (player) { try { player.destroy(); } catch (e) {} player = null; }
+  const f = document.createElement("iframe");
+  f.id = "yt";
+  f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  f.allowFullscreen = true;
+  f.referrerPolicy = "strict-origin-when-cross-origin";
+  const q = new URLSearchParams({
+    listType: "playlist", list: listId, index: resumeIndex, autoplay: 1, rel: 0,
+    enablejsapi: 1, origin: location.origin
+  });
+  f.src = HOSTS[hostIdx] + "/embed?" + q;
+  $("pwrap").replaceChildren(f);
+  player = new YT.Player(f, { events: { onReady, onError } });
+  $("wstatus").textContent = "Lecture via " + HOSTS[hostIdx] + "/";
+}
+
+function onReady() { if (!watching) { watching = true; watch(); } }
+
+function onError(e) {
+  if (location.protocol === "file:")
+    $("wstatus").textContent = "Erreur " + e.data + " : lance la page via lancer-youtube.bat (pas en double-clic sur le .html)";
+  else if (hostIdx === 1) {
+    $("wstatus").textContent = "Erreur " + e.data + " avec l'hôte avec point, retour à l'hôte normal";
+    hostIdx = 0; load();
+  } else $("wstatus").textContent = "Erreur " + e.data;
+}
+
+// Pub = l'ID vidéo en cours ne correspond pas à l'entrée de la playlist
+function isAd() {
+  try {
+    const list = player.getPlaylist() || [];
+    const idx = player.getPlaylistIndex();
+    const cur = player.getVideoData().video_id;
+    return list.length > 0 && idx >= 0 && cur && list[idx] !== cur;
+  } catch (e) { return false; }
+}
+
+let shown = -1;
+function watch() {
+  setInterval(() => {
+    if (!player || !player.getVideoData) return;
+    if (isAd()) {
+      if (Date.now() - lastReload > 3000) {
+        lastReload = Date.now();
+        resumeIndex = player.getPlaylistIndex();
+        hostIdx = 1 - hostIdx;
+        $("wstatus").textContent = "Pub détectée → rechargement via " + HOSTS[hostIdx] + "/";
+        load();
+      }
+      return;
+    }
+    try {
+      const i = player.getPlaylistIndex();
+      if (i !== shown && i >= 0) {
+        shown = i;
+        document.querySelectorAll(".it.cur").forEach(x => x.classList.remove("cur"));
+        const el = document.querySelector('.it[data-i="' + i + '"]');
+        if (el) { el.classList.add("cur"); el.scrollIntoView({ block: "nearest" }); }
+        const d = player.getVideoData(); if (d && d.title) $("wtitle").textContent = d.title;
+      }
+    } catch (e) {}
+  }, 500);
+}
+
+window.onYouTubeIframeAPIReady = () => {};
+updateBtn();
+updateFavChip();
+if (saved.length) fav.click();
+</script>
+</body>
+</html>
