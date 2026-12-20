@@ -30,17 +30,63 @@
     @media (max-width: 1000px) { main { grid-template-columns: 1fr; padding: 0 0 32px; } .brand, .tools { min-width: 0; } .brand span { display: none; } }
     .primary { min-width: 0; }
     .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
-    .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border: 0; border-radius: 50%;
-      background: rgba(0,0,0,.6); display: grid; place-items: center; opacity: 0; transition: opacity .2s; }
-    .nav.l { left: 16px; } .nav.r { right: 16px; }
-    .nav svg { width: 28px; height: 28px; fill: #fff; }
-    .screen:hover .nav, .nav:focus-visible { opacity: 1; }
-    .nav:hover { background: rgba(0,0,0,.85); }
-    .nav:disabled { display: none; }
-    .listhead { padding: 0 0 12px; }
-    .listhead .lt { font-size: 16px; font-weight: 500; }
-    .listhead .lc { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
-    .listhead .row { display: flex; gap: 8px; }
+    .screen.idle { cursor: none; }
+    .ctl { position: absolute; left: 0; right: 0; bottom: 0; padding-top: 48px; opacity: 0; transition: opacity .25s;
+      background: linear-gradient(transparent, rgba(0,0,0,.75)); user-select: none; }
+    .screen:hover .ctl, .screen.paused .ctl, .screen:focus-within .ctl { opacity: 1; }
+    .screen.idle:not(.paused) .ctl { opacity: 0; pointer-events: none; }
+    .prog { position: relative; height: 15px; margin: 0 12px; cursor: pointer; touch-action: none; }
+    .prog .track { position: absolute; left: 0; right: 0; bottom: 6px; height: 3px; background: rgba(255,255,255,.25); transition: height .1s; }
+    .prog:hover .track, .prog.drag .track { height: 5px; }
+    .prog .buf, .prog .played { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+    .prog .buf { background: rgba(255,255,255,.4); }
+    .prog .played { background: #f00; }
+    .prog .knob { position: absolute; bottom: 2px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #f00; transform: scale(0); transition: transform .1s; }
+    .prog:hover .knob, .prog.drag .knob { transform: scale(1); }
+    .prog .tip { position: absolute; bottom: 20px; transform: translateX(-50%); padding: 3px 8px; border-radius: 4px; background: rgba(28,28,28,.9);
+      font-size: 13px; font-weight: 500; display: none; pointer-events: none; }
+    .prog:hover .tip { display: block; }
+    .bar { display: flex; align-items: center; height: 48px; padding: 0 12px; gap: 2px; }
+    .cb { width: 40px; height: 40px; padding: 8px; border: 0; border-radius: 50%; background: none; color: #fff; flex: none; display: grid; place-items: center; }
+    .cb svg { width: 24px; height: 24px; fill: currentColor; }
+    .cb:hover { background: rgba(255,255,255,.12); }
+    .cb:disabled { opacity: .4; cursor: default; background: none; }
+    .volwrap { display: flex; align-items: center; }
+    .volwrap input { width: 0; opacity: 0; accent-color: #fff; height: 3px; transition: width .2s, opacity .2s, margin .2s; }
+    .volwrap:hover input, .volwrap:focus-within input { width: 64px; opacity: 1; margin: 0 8px 0 0; }
+    .clock { margin: 0 8px; font-size: 13px; white-space: nowrap; }
+    .sp { flex: 1; }
+    .bar .switch { color: #fff; margin: 0 8px; }
+    .menu { position: absolute; right: 12px; bottom: 60px; min-width: 220px; padding: 8px 0; border-radius: 12px; background: rgba(28,28,28,.95); font-size: 13px; }
+    .menu h4 { margin: 0; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--muted); }
+    .menu button { display: flex; width: 100%; height: 36px; padding: 0 16px 0 40px; border: 0; background: none; align-items: center; position: relative; text-align: left; }
+    .menu button:hover { background: rgba(255,255,255,.1); }
+    .menu button.on::before { content: "✓"; position: absolute; left: 14px; }
+    .spin { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; display: none;
+      border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: rot .9s linear infinite; pointer-events: none; }
+    .screen.loading .spin { display: block; }
+    @keyframes rot { to { transform: rotate(360deg); } }
+    .perr { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: rgba(0,0,0,.75); font-size: 16px; pointer-events: none; }
+    .plist { border: 1px solid rgba(255,255,255,.1); border-radius: 12px; overflow: hidden; }
+    .listhead { padding: 12px 16px; background: rgba(255,255,255,.07); }
+    .listhead .lt { font-size: 20px; line-height: 28px; font-weight: 700; }
+    .listhead .lc { color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+    .listhead .row { display: flex; gap: 4px; margin: 0 -8px; }
+    .listhead .ib { width: 40px; height: 40px; padding: 8px; border: 0; border-radius: 50%; background: none; color: var(--txt); }
+    .listhead .ib:hover { background: var(--hover); }
+    .listhead .ib svg { width: 24px; height: 24px; fill: currentColor; }
+    #queue { position: relative; max-height: 480px; overflow-y: auto; }
+    .pcard { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 0; cursor: pointer; position: relative; }
+    .pcard:hover { background: rgba(255,255,255,.1); }
+    .pcard.current { background: rgba(255,255,255,.14); }
+    .pcard .idx { width: 32px; flex: none; text-align: center; color: var(--muted); font-size: 12px; }
+    .pcard .idx svg { width: 16px; height: 16px; fill: var(--txt); vertical-align: middle; }
+    .pcard .thumb { width: 100px; border-radius: 8px; }
+    .pcard .dur { right: 2px; bottom: 2px; font-size: 11px; }
+    .pcard .info { padding-left: 4px; }
+    .pcard .rm { top: 50%; right: 4px; margin-top: -12px; }
+    .pcard:hover .rm { display: block; }
+    #related .card { padding: 0; }
     .badge { position: absolute; right: 0; top: 0; bottom: 0; width: 40%; background: rgba(0,0,0,.8); display: grid; place-items: center; text-align: center; font-size: 12px; font-weight: 500; }
     body.home main, body.watch #home { display: none; }
     #home { max-width: 1754px; margin: 0 auto; padding: 16px 24px 48px; }
@@ -51,7 +97,9 @@
     .gcard .gi { margin-top: 12px; }
     .gcard .t { font-size: 16px; font-weight: 500; line-height: 22px; max-height: 44px; overflow: hidden; overflow-wrap: anywhere; }
     .gcard .c { margin-top: 4px; color: var(--muted); font-size: 14px; }
-    .gcard:hover .thumb { border-radius: 0; transition: border-radius .15s; }
+    .gcard .gi { display: flex; gap: 12px; }
+    .gcard .gav { width: 36px; height: 36px; border-radius: 50%; background: #3d3d3d; display: grid; place-items: center; font-weight: 500; flex: none; }
+    .gcard .gt { min-width: 0; }
     video { width: 100%; height: 100%; display: block; background: #000; }
     h1 { margin: 12px 0 0; font-size: 20px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
     .owner { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
@@ -105,8 +153,11 @@
     .desc .body { max-height: 40px; overflow: hidden; }
     .desc.open .body { max-height: none; }
     .card .now { position: absolute; left: 0; right: 0; top: 0; padding: 2px 4px; background: rgba(0,0,0,.7); font-size: 11px; font-weight: 500; }
-    body.wide main { grid-template-columns: 1fr; max-width: 1280px; }
-    body.wide .screen { aspect-ratio: auto; height: min(78vh, 720px); border-radius: 0; }
+    body.wide main { display: block; max-width: none; padding: 0 0 48px; }
+    body.wide .screen { aspect-ratio: auto; height: min(calc(100vh - 169px), 80vh); min-height: 360px; border-radius: 0; }
+    body.wide .primary > :not(.screen) { margin-left: 24px; margin-right: 24px; }
+    body.wide .side { padding: 24px; max-width: 700px; }
+    .screen:fullscreen { border-radius: 0; height: 100%; }
     .toast { position: fixed; left: 24px; bottom: 24px; padding: 14px 20px; border-radius: 8px; background: #f1f1f1; color: #0f0f0f; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
     .toast.show { opacity: 1; }
   </style>
@@ -136,9 +187,25 @@
 
 <main>
   <section class="primary">
-    <div class="screen"><video id="player" controls autoplay playsinline></video>
-      <button id="prev" class="nav l" type="button" title="Précédent (Maj+P)" aria-label="Précédent" hidden><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
-      <button id="next" class="nav r" type="button" title="Suivant (Maj+N)" aria-label="Suivant" hidden><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    <div class="screen paused" id="screen"><video id="player" autoplay playsinline></video>
+      <div class="spin"></div>
+      <div class="perr" id="perr" hidden></div>
+      <div class="ctl" id="ctl">
+        <div class="prog" id="prog"><div class="track"><div class="buf" id="buf"></div><div class="played" id="played"></div></div><div class="knob" id="knob"></div><div class="tip" id="tip">0:00</div></div>
+        <div class="bar">
+          <button id="prev" class="cb" type="button" title="Précédent (Maj+P)" aria-label="Précédent" hidden><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+          <button id="pp" class="cb" type="button" title="Lecture (k)" aria-label="Lecture"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+          <button id="next" class="cb" type="button" title="Suivant (Maj+N)" aria-label="Suivant" hidden><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+          <div class="volwrap"><button id="mute" class="cb" type="button" title="Couper le son (m)" aria-label="Son"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/></svg></button><input id="vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume" /></div>
+          <span id="time" class="clock">0:00 / 0:00</span>
+          <span class="sp"></span>
+          <label class="switch" title="Lecture automatique de la suite"><input id="autoplay" type="checkbox" checked /><i></i></label>
+          <button id="gear" class="cb" type="button" title="Paramètres" aria-label="Paramètres"><svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46a.5.5 0 00-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.488.488 0 0014 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.5.5 0 00-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/></svg></button>
+          <button id="theater" class="cb" type="button" title="Mode cinéma (t)" aria-label="Mode cinéma"><svg viewBox="0 0 24 24"><path d="M19 7H5c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2zm0 8H5V9h14v6z"/></svg></button>
+          <button id="fs" class="cb" type="button" title="Plein écran (f)" aria-label="Plein écran"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+        </div>
+        <div class="menu" id="menu" hidden></div>
+      </div>
     </div>
     <h1 id="title">Chargement…</h1>
     <div class="owner" id="owner" hidden>
@@ -149,7 +216,6 @@
           <svg viewBox="0 0 24 24"><path d="M15 5.63L20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>
           Partager
         </button>
-        <label class="switch" title="Lire automatiquement la suite"><input id="autoplay" type="checkbox" checked /><i></i>Lecture auto</label>
       </div>
     </div>
     <div class="desc" id="desc" hidden></div>
@@ -157,8 +223,11 @@
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
-    <div id="listhead" class="listhead" hidden></div>
-    <div id="queue"><div class="empty">La file est vide.</div></div>
+    <div class="plist" id="plist" hidden>
+      <div id="listhead" class="listhead"></div>
+      <div id="queue"><div class="empty">La file est vide.</div></div>
+    </div>
+    <div id="related" hidden></div>
   </aside>
 </main>
 <section id="home">
@@ -171,7 +240,7 @@
   const $ = (id) => document.getElementById(id);
   const player = $("player"), statusEl = $("status"), details = $("details"), queueEl = $("queue");
   const queue = [];
-  let current = -1;
+  let current = -1, userMuted = false;
 
   function setStatus(text, isError, info) {
     if (!isWatch) {
@@ -188,6 +257,9 @@
     }
     statusEl.textContent = text;
     statusEl.className = isError ? "err" : "";
+    $("perr").hidden = !isError;
+    $("perr").textContent = isError ? text : "";
+    if (isError) $("screen").classList.remove("loading");
     details.hidden = !info;
     details.textContent = info ? JSON.stringify(info, null, 2) : "";
   }
@@ -310,6 +382,11 @@
       }
       const info = document.createElement("div");
       info.className = "gi";
+      const av = document.createElement("div");
+      av.className = "gav";
+      av.textContent = (r.channel || "?").trim().charAt(0).toUpperCase();
+      const gt = document.createElement("div");
+      gt.className = "gt";
       const t = document.createElement("div");
       t.className = "t";
       t.textContent = r.title || r.id;
@@ -317,15 +394,19 @@
       c.className = "c";
       const where = r.index ? `Reprendre : vidéo ${r.index}${r.t > 5 ? " à " + fmtDur(r.t) : ""}` : (r.t > 5 ? "Reprendre à " + fmtDur(r.t) : "");
       c.textContent = [r.channel, kind === "playlist" ? "Playlist" : fmtViews(r.views), where].filter(Boolean).join(" • ");
-      info.append(t, c);
+      gt.append(t, c);
+      info.append(av, gt);
       card.append(thumb, info);
       box.append(card);
     });
   }
 
+  let headData = null;
+  const SHUFFLE = "M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z";
   function setHead(data) {
+    headData = data;
+    $("plist").hidden = !data;
     const h = $("listhead");
-    h.hidden = !data;
     h.replaceChildren();
     if (!data) return;
     const t = document.createElement("div");
@@ -333,12 +414,13 @@
     t.textContent = data.title || "Playlist";
     const c = document.createElement("div");
     c.className = "lc";
-    c.textContent = [data.channel, `${data.results.length} vidéos`].filter(Boolean).join(" • ");
+    c.id = "lsub";
     const row = document.createElement("div");
     row.className = "row";
     const shuffle = document.createElement("button");
-    shuffle.className = "chip";
-    shuffle.textContent = "Mélanger";
+    shuffle.className = "ib";
+    shuffle.title = "Lecture aléatoire";
+    shuffle.innerHTML = `<svg viewBox="0 0 24 24"><path d="${SHUFFLE}"/></svg>`;
     shuffle.onclick = () => {
       const keep = queue[current];
       queue.sort(() => Math.random() - .5);
@@ -374,6 +456,7 @@
     } else if (entry) {
       queue.push({ entry, label: entry });
       playAt(0);
+      renderRelated();
     } else {
       location.replace("/");
     }
@@ -494,17 +577,16 @@
   function renderQueue() {
     updateNav();
     queueEl.replaceChildren();
-    if (!queue.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty";
-      empty.textContent = "La file est vide.";
-      queueEl.append(empty);
-      return;
-    }
+    if ($("lsub") && headData) $("lsub").textContent = [headData.channel, `${Math.max(current, 0) + 1} / ${queue.length}`].filter(Boolean).join(" - ");
     queue.forEach((item, i) => {
       const card = document.createElement("div");
-      card.className = "card" + (i === current ? " current" : "");
+      card.className = "pcard" + (i === current ? " current" : "");
       card.onclick = () => playAt(i);
+
+      const idx = document.createElement("div");
+      idx.className = "idx";
+      if (i === current) idx.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+      else idx.textContent = i + 1;
 
       const thumb = document.createElement("div");
       thumb.className = "thumb";
@@ -523,15 +605,8 @@
       t.textContent = item.label;
       const c = document.createElement("div");
       c.className = "c";
-      c.textContent = [item.channel, [fmtViews(item.views), fmtAge(item.uploadDate)].filter(Boolean).join(" • ")].filter(Boolean).join("\n");
-      c.style.whiteSpace = "pre-line";
+      c.textContent = item.channel || "";
       info.append(t, c);
-      if (i === current) {
-        const now = document.createElement("div");
-        now.className = "now";
-        now.textContent = "EN COURS DE LECTURE";
-        thumb.append(now);
-      }
 
       const rm = document.createElement("button");
       rm.className = "rm";
@@ -539,8 +614,44 @@
       rm.title = "Retirer";
       rm.onclick = (e) => { e.stopPropagation(); queue.splice(i, 1); if (i < current) current--; renderQueue(); };
 
-      card.append(thumb, info, rm);
+      card.append(idx, thumb, info, rm);
       queueEl.append(card);
+    });
+    const cur = queueEl.querySelector(".current");
+    if (cur) queueEl.scrollTop = cur.offsetTop - (queueEl.clientHeight - cur.offsetHeight) / 2;
+  }
+
+  // vidéo seule : les vidéos déjà lancées sont proposées dans la colonne de droite
+  function renderRelated() {
+    const box = $("related");
+    const here = queue[0] && queue[0].entry;
+    const list = listId ? [] : (loadHistory().video || []).filter((r) => r.id !== here).slice(0, 20);
+    box.hidden = !list.length;
+    box.replaceChildren();
+    list.forEach((r) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.onclick = () => navigate("/watch", { v: r.id });
+      const thumb = document.createElement("div");
+      thumb.className = "thumb";
+      if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
+      if (r.duration) {
+        const dur = document.createElement("span");
+        dur.className = "dur";
+        dur.textContent = fmtDur(r.duration);
+        thumb.append(dur);
+      }
+      const info = document.createElement("div");
+      info.className = "info";
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = r.title || r.id;
+      const c = document.createElement("div");
+      c.className = "c";
+      c.textContent = [r.channel, fmtViews(r.views)].filter(Boolean).join(" • ");
+      info.append(t, c);
+      card.append(thumb, info);
+      box.append(card);
     });
   }
 
@@ -576,6 +687,7 @@
     if (!item) return;
     const seq = ++playSeq;
     progressOn = false;
+    $("screen").classList.add("loading");
     current = i;
     if (isWatch && listId) updateHistory("playlist", listId, { v: item.entry, index: i + 1, t: 0 });
     if (isWatch) {
@@ -627,7 +739,7 @@
     split = false;
     audio.pause();
     audio.removeAttribute("src");
-    player.muted = false;
+    player.muted = userMuted;
   }
 
   // Mode "mse" : flux fusionné relu par segments ; un saut hors du tampon relance le flux à la position voulue
@@ -734,6 +846,7 @@
     split = true;
     audio.src = data.audioUrl;
     audio.volume = player.volume;
+    audio.muted = userMuted;
     player.muted = true;
     player.src = data.videoUrl;
     seekOnLoad(at);
@@ -817,6 +930,164 @@
       const failed = current;
       setTimeout(() => { if (current === failed) goNext(); }, 2500);
     }
+  });
+
+  // contrôles du lecteur, dans le style d'un lecteur de vidéos en ligne
+  const screen = $("screen");
+  const ICONS = {
+    play: "M8 5v14l11-7z", pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+    vol: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 8v8a4.5 4.5 0 002.5-4zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+    low: "M18.5 12A4.5 4.5 0 0016 8v8a4.47 4.47 0 002.5-4zM5 9v6h4l5 5V4L9 9H5z",
+    mute: "M16.5 12A4.5 4.5 0 0014 8v2.18l2.45 2.45a4.22 4.22 0 00.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z",
+    fs: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
+    fsOff: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
+  };
+  const setIcon = (id, d) => $(id).querySelector("path").setAttribute("d", d);
+  const clock = (s) => fmtDur(s) || "0:00";
+  const totalTime = () => Number.isFinite(player.duration) && player.duration > 0
+    ? player.duration : (currentData && currentData.duration) || 0;
+  let dragging = false;
+
+  function paintProgress(t) {
+    const d = totalTime();
+    const pct = d ? Math.min(100, t / d * 100) : 0;
+    $("played").style.width = pct + "%";
+    $("knob").style.left = pct + "%";
+    let end = 0;
+    for (let i = 0; i < player.buffered.length; i++) {
+      if (player.buffered.start(i) <= t + .5 && player.buffered.end(i) > t) end = player.buffered.end(i);
+    }
+    $("buf").style.width = (d ? Math.min(100, end / d * 100) : 0) + "%";
+    $("time").textContent = clock(t) + " / " + clock(d);
+  }
+  const refresh = () => { if (!dragging) paintProgress(player.currentTime || 0); };
+  ["timeupdate", "progress", "durationchange", "loadedmetadata", "seeked"].forEach((n) => player.addEventListener(n, refresh));
+
+  const togglePlay = () => { if (player.paused) player.play().catch(() => {}); else player.pause(); };
+  const seekBy = (s) => {
+    const d = totalTime();
+    player.currentTime = Math.max(0, Math.min(d || Infinity, player.currentTime + s));
+  };
+  $("pp").onclick = togglePlay;
+  player.addEventListener("play", () => { setIcon("pp", ICONS.pause); screen.classList.remove("paused"); });
+  player.addEventListener("pause", () => { setIcon("pp", ICONS.play); screen.classList.add("paused"); screen.classList.remove("idle"); });
+  player.addEventListener("waiting", () => screen.classList.add("loading"));
+  ["playing", "canplay"].forEach((n) => player.addEventListener(n, () => screen.classList.remove("loading")));
+
+  // clic = lecture / pause, double clic = plein écran
+  let clickTimer = 0;
+  player.addEventListener("click", () => {
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(togglePlay, 250);
+  });
+  player.addEventListener("dblclick", () => { clearTimeout(clickTimer); toggleFullscreen(); });
+
+  let idleTimer = 0;
+  screen.addEventListener("mousemove", () => {
+    screen.classList.remove("idle");
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!player.paused) screen.classList.add("idle"); }, 3000);
+  });
+  screen.addEventListener("mouseleave", () => clearTimeout(idleTimer));
+
+  // barre de progression : le saut n'est appliqué qu'au relâchement
+  const prog = $("prog");
+  const ratioAt = (e) => {
+    const r = prog.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  };
+  prog.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    prog.classList.add("drag");
+    prog.setPointerCapture(e.pointerId);
+    paintProgress(ratioAt(e) * totalTime());
+  });
+  prog.addEventListener("pointermove", (e) => {
+    const r = ratioAt(e), t = r * totalTime();
+    $("tip").textContent = clock(t);
+    $("tip").style.left = r * 100 + "%";
+    if (dragging) paintProgress(t);
+  });
+  prog.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    prog.classList.remove("drag");
+    if (totalTime()) player.currentTime = ratioAt(e) * totalTime();
+  });
+
+  // volume (mémorisé) ; en mode split le son passe par la piste audio, la vidéo reste muette
+  const applyMute = () => { player.muted = split || userMuted; audio.muted = userMuted; paintVolume(); };
+  function paintVolume() {
+    const v = userMuted ? 0 : player.volume;
+    setIcon("mute", v === 0 ? ICONS.mute : v < .5 ? ICONS.low : ICONS.vol);
+    $("vol").value = v;
+  }
+  function setVolume(v) {
+    v = Math.min(1, Math.max(0, v));
+    userMuted = v === 0;
+    player.volume = v;
+    applyMute();
+    try { localStorage.setItem("volume", String(v)); } catch {}
+  }
+  $("vol").oninput = (e) => setVolume(parseFloat(e.target.value));
+  $("mute").onclick = () => {
+    if (userMuted && player.volume === 0) player.volume = .5;
+    userMuted = !userMuted;
+    applyMute();
+  };
+  player.addEventListener("volumechange", paintVolume);
+  const savedVolume = parseFloat(localStorage.getItem("volume"));
+  if (savedVolume >= 0 && savedVolume <= 1) { player.volume = savedVolume; userMuted = savedVolume === 0; }
+  paintVolume();
+
+  // paramètres : vitesse de lecture
+  const menu = $("menu");
+  function renderMenu() {
+    menu.replaceChildren();
+    const h = document.createElement("h4");
+    h.textContent = "Vitesse de lecture";
+    menu.append(h);
+    [.25, .5, .75, 1, 1.25, 1.5, 1.75, 2].forEach((r) => {
+      const b = document.createElement("button");
+      b.textContent = r === 1 ? "Normale" : String(r);
+      b.className = player.playbackRate === r ? "on" : "";
+      b.onclick = () => { player.playbackRate = r; menu.hidden = true; };
+      menu.append(b);
+    });
+  }
+  $("gear").onclick = (e) => { e.stopPropagation(); renderMenu(); menu.hidden = !menu.hidden; };
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
+
+  const toggleTheater = () => document.body.classList.toggle("wide");
+  $("theater").onclick = toggleTheater;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen(); else screen.requestFullscreen().catch(() => {});
+  }
+  $("fs").onclick = toggleFullscreen;
+  document.addEventListener("fullscreenchange", () => setIcon("fs", document.fullscreenElement ? ICONS.fsOff : ICONS.fs));
+
+  document.addEventListener("keydown", (e) => {
+    const tag = e.target.tagName;
+    if (!isWatch || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) && e.target.type !== "range") return;
+    if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+    const key = e.key;
+    if (key === " " || key === "k") togglePlay();
+    else if (key === "j") seekBy(-10);
+    else if (key === "l") seekBy(10);
+    else if (key === "ArrowLeft") seekBy(-5);
+    else if (key === "ArrowRight") seekBy(5);
+    else if (key === "ArrowUp") setVolume((userMuted ? 0 : player.volume) + .05);
+    else if (key === "ArrowDown") setVolume((userMuted ? 0 : player.volume) - .05);
+    else if (key === "m") $("mute").click();
+    else if (key === "f") toggleFullscreen();
+    else if (key === "t") toggleTheater();
+    else if (key === "Home") player.currentTime = 0;
+    else if (key === "End") player.currentTime = Math.max(0, totalTime() - 1);
+    else if (/^[0-9]$/.test(key)) player.currentTime = totalTime() * (+key) / 10;
+    else if (key === ">" || key === "<") player.playbackRate = Math.min(2, Math.max(.25, player.playbackRate + (key === ">" ? .25 : -.25)));
+    else return;
+    e.preventDefault();
   });
 
   fetch("/api/providers").then((r) => r.json()).then((d) => {
