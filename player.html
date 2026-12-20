@@ -95,13 +95,55 @@
       item.label = data.title || item.entry;
       item.source = data.source;
       renderQueue();
-      player.src = data.url;
-      await player.play().catch(() => {});
-      setStatus(`Lecture (${data.source}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
+      startPlayback(data);
+      setStatus(`Lecture (${data.source}${data.mode ? ", " + data.mode : ""}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
     } catch (err) {
       setStatus(`Échec : ${err.message}`, true);
     }
   }
+
+  // Mode "split" : image et son en deux flux, synchronisés côté page
+  const audio = new Audio();
+  let split = false, currentData = null;
+
+  function stopSplit() {
+    split = false;
+    audio.pause();
+    audio.removeAttribute("src");
+    player.muted = false;
+  }
+
+  function startSplit(data) {
+    split = true;
+    audio.src = data.audioUrl;
+    audio.volume = player.volume;
+    player.muted = true;
+    player.src = data.videoUrl;
+    player.play().catch(() => {});
+    setStatus(`Lecture (${data.source}, split) ${data.qualityLabel || ""}`);
+  }
+
+  function startPlayback(data) {
+    stopSplit();
+    currentData = data;
+    if (data.mode === "split") startSplit(data);
+    else { player.src = data.url; player.play().catch(() => {}); }
+  }
+
+  player.addEventListener("play", () => split && audio.play().catch(() => {}));
+  player.addEventListener("pause", () => split && audio.pause());
+  player.addEventListener("waiting", () => split && audio.pause());
+  player.addEventListener("playing", () => split && audio.play().catch(() => {}));
+  player.addEventListener("seeking", () => { if (split) audio.currentTime = player.currentTime; });
+  player.addEventListener("ratechange", () => { if (split) audio.playbackRate = player.playbackRate; });
+  player.addEventListener("volumechange", () => {
+    if (!split) return;
+    // le lecteur reste muet : son volume est reporté sur la piste audio
+    audio.volume = player.volume;
+  });
+  player.addEventListener("timeupdate", () => {
+    if (split && Math.abs(audio.currentTime - player.currentTime) > 0.3) audio.currentTime = player.currentTime;
+  });
 
   function enqueue() {
     const entry = $("entry").value.trim();
@@ -117,6 +159,11 @@
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
   player.addEventListener("ended", () => { if (current + 1 < queue.length) playAt(current + 1); });
   player.addEventListener("error", () => {
+    // fusion locale en échec : repli automatique sur deux flux synchronisés
+    if (!split && currentData && currentData.mode === "merged" && currentData.videoUrl && currentData.audioUrl) {
+      startSplit(currentData);
+      return;
+    }
     setStatus(`Erreur média (code ${player.error ? player.error.code : "?"}) : flux expiré, refusé ou format non supporté.`, true);
   });
 

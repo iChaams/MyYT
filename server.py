@@ -2,8 +2,10 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,10 +27,13 @@ PROMO_KEYS = {
     "bannerAds",
     "promotedContent",
 }
-BLOCKED_STATUSES = {"LOGIN_REQUIRED", "UNPLAYABLE", "ERROR", "CONTENT_CHECK_REQUIRED", "AGE_CHECK_REQUIRED"}
 ID_RE = re.compile(r"^[\w-]{6,64}$")
 
-CONFIG = {"providers": {}, "default": None, "fallback_module": None, "fallback_timeout": 60}
+MAX_HEIGHT = 1080
+MERGE_JOBS: dict = {}
+MERGE_LOCK = threading.Lock()
+
+CONFIG = {"providers": {}, "default": None, "fallback_module": None, "fallback_timeout": 60, "ffmpeg_path": None}
 
 
 class ResolveError(Exception):
@@ -46,7 +51,7 @@ def load_config(path: Path) -> None:
     if not providers:
         raise SystemExit(f"Aucun profil provider dans {path}")
     CONFIG["providers"] = providers
-    CONFIG["default"] = data.get("default") or next(iter(providers))
+    CONFIG["default"] = data.get("default") or data.get("default_provider") or next(iter(providers))
     if CONFIG["default"] not in providers:
         raise SystemExit(f"Profil par défaut inconnu : {CONFIG['default']}")
 
@@ -196,39 +201,114 @@ def run_fallback(page_url: str) -> dict:
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
-    cmd = [sys.executable, "-m", module, "--dump-single-json", "--no-playlist", "--no-warnings",
-           "-f", "best[ext=mp4]/best", page_url]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=os.environ.copy())
+    cmd = [sys.executable, "-m", module, "--dump-single-json", "--no-playlist", "--no-warnings", page_url]
     try:
-        out, err = proc.communicate(timeout=CONFIG["fallback_timeout"])
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
         raise ResolveError(504, "Délai dépassé pour le résolveur de repli")
+    except OSError as exc:
+        raise ResolveError(502, f"Lancement du résolveur de repli impossible : {exc}")
     if proc.returncode != 0:
         raise ResolveError(502, "Échec du résolveur de repli",
-                           {"returncode": proc.returncode, "stderr": err.decode("utf-8", errors="replace")[-1500:]})
+                           {"returncode": proc.returncode, "stderr": proc.stderr[-1500:]})
     try:
-        info = json.loads(out.decode("utf-8"))
+        info = json.loads(proc.stdout)
     except ValueError as exc:
         raise ResolveError(502, "Sortie JSON invalide du résolveur de repli") from exc
 
-    url = info.get("url")
-    ext = info.get("ext")
-    if not url:
-        muxed = [f for f in info.get("formats") or []
-                 if f.get("url") and f.get("vcodec") not in (None, "none") and f.get("acodec") not in (None, "none")
-                 and f.get("protocol", "").startswith("http")]
-        muxed.sort(key=lambda f: f.get("height") or 0, reverse=True)
-        if not muxed:
-            raise ResolveError(422, "Le résolveur de repli n'a retourné aucun flux direct")
-        url, ext, info = muxed[0]["url"], muxed[0].get("ext"), {**info, **muxed[0]}
-    return {
-        "url": url,
-        "mimeType": f"video/{ext}" if ext else None,
-        "qualityLabel": f"{info['height']}p" if info.get("height") else info.get("format_note"),
-        "title": info.get("title"),
-    }
+    formats = [f for f in info.get("formats") or [] if f.get("url") and str(f.get("protocol", "")).startswith("http")]
+    has_v = lambda f: f.get("vcodec") not in (None, "none")
+    has_a = lambda f: f.get("acodec") not in (None, "none")
+    by_height = lambda f: (f.get("height") or 0, f.get("tbr") or 0)
+
+    muxed = sorted((f for f in formats if has_v(f) and has_a(f)), key=by_height, reverse=True)
+    if muxed:
+        best = muxed[0]
+        return {"mode": "single", "url": best["url"], "mimeType": f"video/{best.get('ext')}",
+                "qualityLabel": f"{best['height']}p" if best.get("height") else None, "title": info.get("title")}
+
+    videos = [f for f in formats if has_v(f) and not has_a(f) and (f.get("height") or 0) <= MAX_HEIGHT]
+    audios = [f for f in formats if has_a(f) and not has_v(f)]
+    if not videos or not audios:
+        raise ResolveError(422, "Le résolveur de repli n'a retourné aucun flux exploitable")
+    # mp4 (codec avc1) + m4a : copie sans ré-encodage et lecture native
+    videos.sort(key=lambda f: (str(f.get("vcodec", "")).startswith("avc1"), f.get("ext") == "mp4") + by_height(f),
+                reverse=True)
+    audios.sort(key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0), reverse=True)
+    video, audio = videos[0], audios[0]
+
+    headers = {**(video.get("http_headers") or info.get("http_headers") or {})}
+    result = {"videoUrl": video["url"], "audioUrl": audio["url"], "mimeType": "video/mp4",
+              "qualityLabel": f"{video['height']}p" if video.get("height") else None, "title": info.get("title")}
+    if find_ffmpeg():
+        result["mode"] = "merged"
+        result["url"] = register_merge(video["url"], audio["url"], headers)
+    else:
+        result["mode"] = "split"
+        result["url"] = video["url"]
+    return result
+
+
+# ---------------------------------------------------------------- fusion locale
+
+def find_ffmpeg() -> str | None:
+    path = CONFIG.get("ffmpeg_path")
+    if path and Path(path).exists():
+        return path
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def register_merge(video_url: str, audio_url: str, headers: dict) -> str:
+    token = secrets.token_urlsafe(12)
+    with MERGE_LOCK:
+        if len(MERGE_JOBS) >= 50:
+            MERGE_JOBS.pop(next(iter(MERGE_JOBS)))
+        MERGE_JOBS[token] = {"video": video_url, "audio": audio_url, "headers": headers}
+    return f"/api/media?token={token}"
+
+
+def stream_merge(handler, token: str) -> None:
+    job = MERGE_JOBS.get(token)
+    ffmpeg = find_ffmpeg()
+    if not job or not ffmpeg:
+        handler._send_json(404, {"status": "error", "error": "Flux fusionné introuvable ou ffmpeg absent"})
+        return
+    hdr = "".join(f"{k}: {v}\r\n" for k, v in job["headers"].items())
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    for src in (job["video"], job["audio"]):
+        cmd += ["-headers", hdr, "-reconnect", "1", "-reconnect_streamed", "1", "-i", src]
+    cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        first = proc.stdout.read(65536)
+        if not first:
+            err = proc.stderr.read().decode("utf-8", errors="replace")[-800:]
+            handler._send_json(502, {"status": "error", "error": "Échec de la fusion locale", "stderr": err})
+            return
+        handler.send_response(200)
+        handler.send_header("Content-Type", "video/mp4")
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        handler.wfile.write(first)
+        while True:
+            chunk = proc.stdout.read(65536)
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+    except (BrokenPipeError, ConnectionError):
+        pass
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
 
 
 # ---------------------------------------------------------------- pipeline
@@ -252,7 +332,7 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
             return 200, {"provider": provider_name, "id": content_id, "raw": clean}
         status = (clean.get("playabilityStatus") or {}).get("status")
         diag = diagnostics(clean)
-        if status not in BLOCKED_STATUSES:
+        if status in (None, "OK"):
             direct = pick_direct(clean)
     except ResolveError as exc:
         if raw_mode or not use_fallback:
@@ -299,6 +379,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(code, payload)
             return
 
+        if parsed.path == "/api/media":
+            stream_merge(self, params.get("token", ""))
+            return
+
         if parsed.path in HTML_ROUTES and HTML_FILE.exists():
             content = HTML_FILE.read_bytes()
             self.send_response(200)
@@ -327,6 +411,7 @@ def main() -> None:
     ap.add_argument("--config", default=os.environ.get("PROVIDERS_FILE"), help="fichier JSON de profils")
     ap.add_argument("--provider", default=os.environ.get("PROVIDER"), help="profil actif par défaut")
     ap.add_argument("--fallback-module", default=os.environ.get("FALLBACK_MODULE"), help="module CLI de repli")
+    ap.add_argument("--ffmpeg-path", default=os.environ.get("FFMPEG_PATH"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     args = ap.parse_args()
@@ -342,6 +427,7 @@ def main() -> None:
             raise SystemExit(f"Provider inconnu : {args.provider}")
         CONFIG["default"] = found[0]
     CONFIG["fallback_module"] = args.fallback_module
+    CONFIG["ffmpeg_path"] = args.ffmpeg_path
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Serveur actif sur http://{args.host}:{args.port} (provider par défaut : {CONFIG['default']})")
