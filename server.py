@@ -1,5 +1,6 @@
 import argparse
 import configparser
+import io
 import json
 import os
 import re
@@ -629,8 +630,18 @@ SAVE_LOCK = threading.Lock()
 SAVE_FORMATS = {
     "video": ["-f", f"bv*[height<={MAX_HEIGHT}][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*[height<={MAX_HEIGHT}]+ba/b",
               "--merge-output-format", "mp4"],
-    "audio": ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata"],
+    # MP3 CBR 256 kb/s à 44,1 kHz : le format le mieux lu par les autoradios et systèmes embarqués ;
+    # la vignette est récupérée à côté puis intégrée par tag_audio
+    "audio": ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "256K",
+              "--postprocessor-args", "ExtractAudio:-ar 44100", "--write-thumbnail"],
 }
+META_FIELDS = "id,title,track,artist,artists,creator,uploader,channel,album,release_year,release_date,upload_date,duration"
+COVER_SIZE = 500
+COVER_EXTS = (".jpg", ".jpeg", ".webp", ".png")
+VARIOUS_ARTISTS = "Artistes divers"
+NOISE_RE = re.compile(r"\s*[(\[][^)\]]*\b(official|officiel+e?|video|vidéo|clip|lyrics?|paroles|audio|visuali[sz]er"
+                      r"|hd|hq|4k|mv|remaster(ed)?)\b[^)\]]*[)\]]", re.I)
+TRACK_PREFIX_RE = re.compile(r"^\d{2,3} - ")
 PROGRESS_RE = re.compile(r"^@@P\s+([\d.]+)%")
 
 
@@ -644,7 +655,135 @@ def safe_name(text: str) -> str:
     return name[:100] or "playlist"
 
 
-def launch_save(kind: str, profile: dict, ids: list, title: str, entry: str, out_dir: Path) -> dict:
+def track_info(meta: dict) -> dict:
+    """Titre / artiste / album / année exploitables, d'après les métadonnées du catalogue."""
+    raw_title = (meta.get("title") or "").strip()
+    artists = meta.get("artists") if isinstance(meta.get("artists"), list) else None
+    artist = ", ".join(artists) if artists else meta.get("artist") or meta.get("creator")
+    title = meta.get("track")
+    if not artist or not title:
+        clean = NOISE_RE.sub("", raw_title).strip()
+        m = re.match(r"^(.+?)\s+[-–—]\s+(.+)$", clean)
+        if m and not artist:
+            artist, clean = m.group(1).strip(), m.group(2).strip()
+        title = title or clean or raw_title
+    if not artist:
+        artist = re.sub(r"\s*-\s*Topic$", "", meta.get("uploader") or meta.get("channel") or "").strip()
+    year = str(meta.get("release_year") or (meta.get("release_date") or meta.get("upload_date") or "")[:4])
+    return {"title": title or raw_title, "artist": artist or "", "album": meta.get("album") or "",
+            "year": year if year.isdigit() else "", "duration": meta.get("duration")}
+
+
+def make_cover(base: Path) -> bytes | None:
+    """Vignette voisine -> JPEG carré baseline (lisible par tous les lecteurs), fichier source supprimé."""
+    from PIL import Image
+    data = None
+    for ext in COVER_EXTS:
+        src = base.with_suffix(ext)
+        if not src.is_file():
+            continue
+        if data is None:
+            try:
+                with Image.open(src) as img:
+                    img = img.convert("RGB")
+                    side = min(img.size)
+                    left, top = (img.width - side) // 2, (img.height - side) // 2
+                    img = img.crop((left, top, left + side, top + side)).resize((COVER_SIZE, COVER_SIZE),
+                                                                                Image.LANCZOS)
+                    out = io.BytesIO()
+                    img.save(out, "JPEG", quality=90, optimize=True, progressive=False)
+                    data = out.getvalue()
+            except OSError:
+                pass
+        try:
+            src.unlink()
+        except OSError:
+            pass
+    return data
+
+
+def tag_audio(path: Path, info: dict, cover: bytes | None = None, album: str | None = None,
+              album_artist: str | None = None, track: tuple | None = None, compilation: bool = False) -> None:
+    """Tags ID3v2.3 (+ v1) : la version comprise par les autoradios, pochette en JPEG intégrée."""
+    from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TCMP, TDRC, TIT2, TPE1, TPE2, TRCK
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    if info:
+        for frame_id in ("TIT2", "TPE1", "TDRC", "TYER"):
+            tags.delall(frame_id)
+        tags.add(TIT2(encoding=3, text=info["title"]))
+        if info["artist"]:
+            tags.add(TPE1(encoding=3, text=info["artist"]))
+        if info["year"]:
+            tags.add(TDRC(encoding=3, text=info["year"]))
+    album = album or (info and (info["album"] or info["title"]))
+    if album:
+        tags.delall("TALB")
+        tags.add(TALB(encoding=3, text=album))
+    album_artist = album_artist or (info and info["artist"])
+    if album_artist:
+        tags.delall("TPE2")
+        tags.add(TPE2(encoding=3, text=album_artist))
+    if track:
+        tags.delall("TRCK")
+        tags.add(TRCK(encoding=3, text=f"{track[0]}/{track[1]}"))
+    tags.delall("TCMP")
+    if compilation:
+        tags.add(TCMP(encoding=3, text="1"))
+    if cover:
+        tags.delall("APIC")
+        tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=cover))
+    tags.save(path, v1=2, v2_version=3)
+
+
+def read_tags(path: Path) -> dict:
+    from mutagen.mp3 import MP3
+    try:
+        audio = MP3(path)
+    except Exception:
+        return {}
+    tags = audio.tags or {}
+    text = lambda k: str(tags[k].text[0]) if k in tags and tags[k].text else ""
+    return {"title": text("TIT2") or path.stem, "artist": text("TPE1"), "duration": int(audio.info.length),
+            "cover": tags.getall("APIC")[0].data if hasattr(tags, "getall") and tags.getall("APIC") else None}
+
+
+def find_track(out_dir: Path, vid: str) -> Path | None:
+    tag = f"[{vid}].mp3"
+    return next((f for f in out_dir.iterdir() if f.name.endswith(tag)), None) if out_dir.is_dir() else None
+
+
+def finalize_list(out_dir: Path, ids: list, album: str) -> None:
+    """Numérote les titres dans l'ordre de la playlist (nom + tag), album commun, folder.jpg et .m3u."""
+    files = [f for f in (find_track(out_dir, i) for i in ids) if f]
+    if not files:
+        return
+    infos = [read_tags(f) for f in files]
+    artists = {i.get("artist") for i in infos}
+    album_artist = next(iter(artists)) if len(artists) == 1 and "" not in artists else VARIOUS_ARTISTS
+    lines = ["#EXTM3U", f"#PLAYLIST:{album}"]
+    width = max(2, len(str(len(files))))
+    for n, (f, info) in enumerate(zip(files, infos), 1):
+        tag_audio(f, {}, album=album, album_artist=album_artist, track=(n, len(files)),
+                  compilation=album_artist == VARIOUS_ARTISTS)
+        name = f"{n:0{width}d} - " + TRACK_PREFIX_RE.sub("", f.name)
+        if name != f.name:
+            try:
+                f = f.rename(f.with_name(name))
+            except OSError:
+                pass
+        lines += [f"#EXTINF:{info.get('duration', -1)},{info.get('artist', '')} - {info.get('title', f.stem)}",
+                  f.name]
+    cover = next((i["cover"] for i in infos if i.get("cover")), None)
+    if cover:
+        (out_dir / "folder.jpg").write_bytes(cover)
+    (out_dir / f"{safe_name(album)}.m3u").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def launch_save(kind: str, profile: dict, ids: list, title: str, entry: str, out_dir: Path,
+                playlist: list | None = None) -> dict:
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
@@ -652,20 +791,25 @@ def launch_save(kind: str, profile: dict, ids: list, title: str, entry: str, out
         for job in SAVE_JOBS.values():
             if job["entry"] == entry and job["kind"] == kind and job["status"] == "running":
                 return save_public(job)
+        # titres d'une playlist déjà présents dans le dossier : pas retéléchargés
+        pending = [i for i in ids if not find_track(out_dir, i)] if playlist else ids
         job = {"id": secrets.token_urlsafe(8), "kind": kind, "entry": entry, "status": "running", "title": title,
-               "progress": 0.0, "file": None, "error": None, "proc": None, "total": len(ids), "done": 0, "failed": 0}
+               "progress": 0.0, "file": None, "error": None, "proc": None, "total": len(ids),
+               "done": len(ids) - len(pending), "failed": 0}
         SAVE_JOBS[job["id"]] = job
     cmd = [*module_cmd(module), "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-simulate",
            "--windows-filenames", "-P", str(out_dir), "-o", "%(title).150B [%(id)s].%(ext)s",
            "--progress-template", "download:@@P %(progress._percent_str)s",
+           "--print", f"after_move:@@M %(.{{{META_FIELDS}}})j",
            "--print", "after_move:@@F %(filepath)s", *SAVE_FORMATS[kind]]
-    if len(ids) > 1:
+    if len(pending) > 1:
         cmd.append("--ignore-errors")  # un titre indisponible n'interrompt pas la liste
     ffmpeg = find_ffmpeg()
     if ffmpeg:
         cmd += ["--ffmpeg-location", ffmpeg]
-    cmd += [profile["watch_url"].format(id=urllib.parse.quote(i)) for i in ids]
-    threading.Thread(target=run_save, args=(job, cmd, out_dir, ids), daemon=True).start()
+    cmd += [profile["watch_url"].format(id=urllib.parse.quote(i)) for i in pending]
+    threading.Thread(target=run_save, args=(job, cmd if pending else None, out_dir, pending, playlist),
+                     daemon=True).start()
     return save_public(job)
 
 
@@ -692,44 +836,61 @@ def start_save_list(body: dict) -> dict:
     title = str(body.get("title") or "Playlist")
     folder = safe_name(title)
     return launch_save("audio", profile, ids, title, "list:" + folder,
-                       Path(CONFIG["recordings_dir"]) / "audio" / folder)
+                       Path(CONFIG["recordings_dir"]) / "audio" / folder, playlist=ids)
 
 
-def run_save(job: dict, cmd: list, out_dir: Path, ids: list) -> None:
+def run_save(job: dict, cmd: list | None, out_dir: Path, ids: list, playlist: list | None = None) -> None:
     # plusieurs pistes (image puis son) par titre et plusieurs titres : la progression est répartie
     tracks = 2 if job["kind"] == "video" else 1
-    total = max(1, len(ids))
-    part, last, tail = 0, 0.0, []
+    total = max(1, job["total"])
+    part, last, tail, meta = 0, 0.0, [], {}
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                errors="replace", env=os.environ.copy(), creationflags=NO_WINDOW)
-        job["proc"] = proc
-        for line in proc.stdout:
-            line = line.strip()
-            m = PROGRESS_RE.match(line)
-            if m:
-                pct = float(m.group(1))
-                if pct < last - 50:
-                    part = min(part + 1, tracks - 1)
-                last = pct
-                item = (part * 100 + pct) / tracks
-                job["progress"] = round(min(99.0, (job["done"] + job["failed"]) * 100 / total + item / total), 1)
-            elif line.startswith("@@F "):
-                job["file"] = line[4:]
-                job["done"] += 1
-                part, last = 0, 0.0
-            elif line:
-                line = re.sub(r"^(ERROR|WARNING): \[[\w:]+\] ", r"\1: ", line)
-                if line.startswith("ERROR:"):
-                    job["failed"] += 1
-                    part, last = 0, 0.0
-                tail = (tail + [line])[-20:]
-        proc.wait()
+        returncode = 0
+        if cmd:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace", env=os.environ.copy(),
+                                    creationflags=NO_WINDOW)
+            job["proc"] = proc
+            for line in proc.stdout:
+                line = line.strip()
+                m = PROGRESS_RE.match(line)
+                if m:
+                    pct = float(m.group(1))
+                    if pct < last - 50:
+                        part = min(part + 1, tracks - 1)
+                    last = pct
+                    item = (part * 100 + pct) / tracks
+                    job["progress"] = round(min(99.0, (job["done"] + job["failed"]) * 100 / total + item / total), 1)
+                elif line.startswith("@@M "):
+                    try:
+                        meta = json.loads(line[4:])
+                    except ValueError:
+                        meta = {}
+                elif line.startswith("@@F "):
+                    path = Path(line[4:])
+                    job["file"] = str(path)
+                    if job["kind"] == "audio" and path.suffix.lower() == ".mp3" and path.is_file():
+                        try:
+                            tag_audio(path, track_info(meta), make_cover(path),
+                                      album=job["title"] if playlist else None)
+                        except Exception as exc:
+                            print(f"[enregistrement] tags non écrits ({path.name}) : {exc}", flush=True)
+                    job["done"] += 1
+                    part, last, meta = 0, 0.0, {}
+                elif line:
+                    line = re.sub(r"^(ERROR|WARNING): \[[\w:]+\] ", r"\1: ", line)
+                    if line.startswith("ERROR:"):
+                        job["failed"] += 1
+                        part, last = 0, 0.0
+                    tail = (tail + [line])[-20:]
+            proc.wait()
+            returncode = proc.returncode
         if job["status"] == "cancelled":
-            # fichiers intermédiaires abandonnés (pistes séparées, .part, son avant conversion)
+            # fichiers intermédiaires abandonnés (pistes séparées, .part, son avant conversion, vignettes)
             tags = [f"[{i}]" for i in ids]
-            temp = (".part", ".ytdl", ".webm", ".m4a", ".opus", ".temp") if job["kind"] == "audio" else (".part", ".ytdl")
+            temp = ((".part", ".ytdl", ".webm", ".m4a", ".opus", ".temp", *COVER_EXTS) if job["kind"] == "audio"
+                    else (".part", ".ytdl"))
             for _ in range(5):
                 left = [f for f in out_dir.iterdir() if any(t in f.name for t in tags)
                         and (f.suffix in temp or re.search(r"\.f\d+\.\w+", f.name))]
@@ -742,16 +903,20 @@ def run_save(job: dict, cmd: list, out_dir: Path, ids: list) -> None:
                     break
                 time.sleep(0.5)
             return
-        if job["done"] and (proc.returncode == 0 or total > 1):
-            if total > 1:
+        if job["done"] and (returncode == 0 or total > 1):
+            if playlist:
                 job["file"] = str(out_dir)
+                try:
+                    finalize_list(out_dir, playlist, job["title"])
+                except Exception as exc:
+                    print(f"[enregistrement] finalisation de la playlist : {exc}", flush=True)
             if job["failed"]:
                 errors = "\n".join(l for l in tail if l.startswith("ERROR:"))
                 job["error"] = f"{job['failed']} titre(s) indisponible(s)\n{errors[-1500:]}"
             job.update(status="done", progress=100.0)
             print(f"[enregistrement] {job['kind']} terminé : {job['file']}", flush=True)
         else:
-            job.update(status="error", error="\n".join(tail[-6:]) or f"code {proc.returncode}")
+            job.update(status="error", error="\n".join(tail[-6:]) or f"code {returncode}")
     except OSError as exc:
         job.update(status="error", error=f"Lancement impossible : {exc}")
     finally:
