@@ -136,8 +136,9 @@
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
-    <div class="chips"><button class="chip on" type="button">Tout</button><button class="chip" type="button" id="chipQueue">File d'attente</button></div>
-    <div id="queue"><div class="empty">La file est vide.</div></div>
+    <div class="chips"><button class="chip on" type="button" id="chipResults">Résultats</button><button class="chip" type="button" id="chipQueue">File d'attente</button></div>
+    <div id="results"><div class="empty">Tape une recherche ou colle une URL.</div></div>
+    <div id="queue" hidden><div class="empty">La file est vide.</div></div>
   </aside>
 </main>
 <div class="toast" id="toast"></div>
@@ -226,7 +227,77 @@
     await navigator.clipboard.writeText(item.entry).catch(() => {});
     toast("Lien copié dans le presse-papiers");
   };
-  $("chipQueue").onclick = () => queueEl.scrollIntoView({ behavior: "smooth" });
+  function showTab(name) {
+    $("results").hidden = name !== "results";
+    queueEl.hidden = name !== "queue";
+    $("chipResults").classList.toggle("on", name === "results");
+    $("chipQueue").classList.toggle("on", name === "queue");
+  }
+  $("chipQueue").onclick = () => showTab("queue");
+  $("chipResults").onclick = () => showTab("results");
+
+  function renderResults(list) {
+    const box = $("results");
+    box.replaceChildren();
+    if (!list.length) {
+      box.innerHTML = '<div class="empty">Aucun résultat.</div>';
+      return;
+    }
+    for (const r of list) {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.onclick = () => {
+        queue.push({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
+                     duration: r.duration, thumbnail: r.thumbnail });
+        playAt(queue.length - 1);
+      };
+      const thumb = document.createElement("div");
+      thumb.className = "thumb";
+      if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
+      if (r.duration) {
+        const dur = document.createElement("span");
+        dur.className = "dur";
+        dur.textContent = fmtDur(r.duration);
+        thumb.append(dur);
+      }
+      const info = document.createElement("div");
+      info.className = "info";
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = r.title || r.id;
+      const c = document.createElement("div");
+      c.className = "c";
+      c.style.whiteSpace = "pre-line";
+      c.textContent = [r.channel, fmtViews(r.views)].filter(Boolean).join("\n");
+      info.append(t, c);
+      card.append(thumb, info);
+      box.append(card);
+    }
+  }
+
+  async function search(q) {
+    showTab("results");
+    $("results").innerHTML = '<div class="empty">Recherche en cours…</div>';
+    setStatus("Recherche…");
+    try {
+      const qs = new URLSearchParams({ q });
+      if ($("provider").value) qs.set("provider", $("provider").value);
+      const res = await fetch("/api/search?" + qs);
+      const data = await res.json();
+      if (!res.ok) {
+        $("results").innerHTML = "";
+        setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
+        return;
+      }
+      renderResults(data.results);
+      setStatus(`${data.results.length} résultat(s) pour « ${q} »`);
+    } catch (err) {
+      $("results").innerHTML = "";
+      setStatus(`Échec : ${err.message}`, true);
+    }
+  }
+
+  const looksLikeTarget = (s) => /^https?:\/\//i.test(s) || /^[\w-]{11}$/.test(s);
 
   function renderQueue() {
     queueEl.replaceChildren();
@@ -471,7 +542,12 @@
   }
 
   $("enqueue").onclick = () => { const i = enqueue(); if (i === 0 && current < 0) playAt(0); };
-  $("play").onclick = () => { const i = enqueue(); if (i >= 0) playAt(i); };
+  $("play").onclick = () => {
+    const v = $("entry").value.trim();
+    if (!v) return;
+    if (looksLikeTarget(v)) { const i = enqueue(); if (i >= 0) playAt(i); }
+    else search(v);
+  };
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
   player.addEventListener("ended", () => { if ($("autoplay").checked && current + 1 < queue.length) playAt(current + 1); });
   player.addEventListener("error", () => {

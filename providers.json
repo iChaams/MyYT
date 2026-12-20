@@ -6,6 +6,7 @@
       "hosts": ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"],
       "watch_url": "https://www.youtube.com/watch?v={id}",
       "player_endpoint": "https://www.youtube.com/youtubei/v1/player?key={api_key}",
+      "search_prefix": "ytsearch",
       "id_param": "v",
       "id_patterns": [
         "^https?://youtu\\.be/([\\w-]{6,})",

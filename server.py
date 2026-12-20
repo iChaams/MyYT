@@ -434,6 +434,50 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
                  "status": status or "FALLBACK", **fb}
 
 
+# ---------------------------------------------------------------- catalogue
+
+def search_catalog(params: dict) -> tuple[int, dict]:
+    query = (params.get("q") or "").strip()
+    if not query:
+        raise ResolveError(400, "Requête de recherche vide")
+    name, prof = resolve_provider(params.get("provider") or params.get("domain"), None)
+    prefix = prof.get("search_prefix")
+    module = CONFIG["fallback_module"]
+    if not prefix or not module:
+        raise ResolveError(501, "Recherche non disponible pour ce provider (search_prefix / résolveur de repli)")
+    try:
+        limit = min(40, max(1, int(params.get("limit", "20"))))
+    except ValueError:
+        limit = 20
+    cmd = [sys.executable, "-m", module, "--flat-playlist", "--dump-single-json", "--no-warnings",
+           f"{prefix}{limit}:{query}"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
+    except subprocess.TimeoutExpired:
+        raise ResolveError(504, "Délai dépassé pour la recherche")
+    except OSError as exc:
+        raise ResolveError(502, f"Lancement de la recherche impossible : {exc}")
+    if proc.returncode != 0:
+        raise ResolveError(502, "Échec de la recherche", {"returncode": proc.returncode, "stderr": proc.stderr[-1500:]})
+    try:
+        info = json.loads(proc.stdout)
+    except ValueError as exc:
+        raise ResolveError(502, "Sortie JSON invalide de la recherche") from exc
+    results = []
+    for e in info.get("entries") or []:
+        if not e or not e.get("id") or len(str(e["id"])) != 11:  # écarte chaînes et listes
+            continue
+        thumbs = e.get("thumbnails") or []
+        results.append({
+            "id": e["id"], "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
+            "views": e.get("view_count"), "duration": e.get("duration"),
+            "thumbnail": e.get("thumbnail") or (thumbs[-1].get("url") if thumbs else None),
+            "url": e.get("url") or e.get("webpage_url"),
+        })
+    return 200, {"provider": name, "query": query, "results": results}
+
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
@@ -446,9 +490,9 @@ class Handler(BaseHTTPRequestHandler):
                 {"name": n, "hosts": p.get("hosts", [])} for n, p in CONFIG["providers"].items()]})
             return
 
-        if parsed.path == "/api/stream":
+        if parsed.path in ("/api/stream", "/api/search"):
             try:
-                code, payload = resolve_stream(params)
+                code, payload = (search_catalog if parsed.path == "/api/search" else resolve_stream)(params)
             except ResolveError as exc:
                 code, payload = exc.status, {"status": "error", "error": str(exc), **exc.details}
             except Exception as exc:
