@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Installer les dépendances
+        run: python -m pip install --upgrade pip pyinstaller -r requirements.txt
+
+      - name: Construire l'exécutable
+        run: >
+          pyinstaller --onefile --name LYT-Premium
+          --add-data "player.html;."
+          --add-data "providers.json;."
+          --collect-all yt_dlp
+          --collect-all imageio_ffmpeg
+          server.py
+
+      - name: Vérifier le démarrage
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\LYT-Premium.exe -ArgumentList "--port","8765" -PassThru
+          try {
+            $ok = $false
+            foreach ($i in 1..30) {
+              Start-Sleep -Seconds 2
+              try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/api/providers -UseBasicParsing).StatusCode -eq 200; if ($ok) { break } } catch {}
+            }
+            if (-not $ok) { throw "le serveur n'a pas démarré" }
+          } finally {
+            Stop-Process -Id $p.Id -Force
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LYT-Premium
+          path: dist/LYT-Premium.exe
+
+      - name: Publier la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/LYT-Premium.exe
+          generate_release_notes: true

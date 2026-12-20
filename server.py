@@ -14,9 +14,30 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+FROZEN = bool(getattr(sys, "frozen", False))
+BASE_DIR = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parent
+# dossier des fichiers modifiables par l'utilisateur (settings.ini, providers.json) : à côté de l'exécutable
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else BASE_DIR
 HTML_FILE = BASE_DIR / "player.html"
 HTML_ROUTES = ("/", "/index.html", "/player.html", "/watch")
+
+
+def module_cmd(module: str) -> list:
+    # dans l'exécutable figé, le résolveur est relancé via l'exécutable lui-même
+    return [sys.executable, "--run-module", module] if FROZEN else [sys.executable, "-m", module]
+
+
+def run_module_entry(module: str, argv: list) -> None:
+    import importlib
+    mod = importlib.import_module(module)
+    sys.argv = [module, *argv]
+    entry = getattr(mod, "main", None)
+    if callable(entry):
+        entry(argv)
+    else:
+        import runpy
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+
 
 # Blocs promotionnels écartés systématiquement de toute réponse
 PROMO_KEYS = {
@@ -243,7 +264,7 @@ def run_fallback(page_url: str, extra_args: tuple | list = (), _retry: int = 2) 
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
-    cmd = [sys.executable, "-m", module, "--dump-single-json", "--no-playlist", "--no-warnings",
+    cmd = [*module_cmd(module), "--dump-single-json", "--no-playlist", "--no-warnings",
            *extra_args, page_url]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -554,7 +575,7 @@ def run_catalog_cmd(target: str, extra: list) -> dict:
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
-    cmd = [sys.executable, "-m", module, "--flat-playlist", "--dump-single-json", "--no-warnings", *extra, target]
+    cmd = [*module_cmd(module), "--flat-playlist", "--dump-single-json", "--no-warnings", *extra, target]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
@@ -634,8 +655,11 @@ def load_settings(path: Path) -> dict:
 
 
 def main() -> None:
+    if FROZEN and len(sys.argv) > 2 and sys.argv[1] == "--run-module":
+        run_module_entry(sys.argv[2], sys.argv[3:])
+        return
     pre = argparse.ArgumentParser(add_help=False)
-    pre.add_argument("--settings", default=os.environ.get("SETTINGS_FILE") or str(BASE_DIR / "settings.ini"))
+    pre.add_argument("--settings", default=os.environ.get("SETTINGS_FILE") or str(APP_DIR / "settings.ini"))
     known, _ = pre.parse_known_args()
     ini = load_settings(Path(known.settings))
 
@@ -649,13 +673,16 @@ def main() -> None:
     ap.add_argument("--fallback-module", default=pick("FALLBACK_MODULE", "fallback_module"), help="module CLI de repli")
     ap.add_argument("--ffmpeg-path", default=pick("FFMPEG_PATH", "ffmpeg_path"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
     ap.add_argument("--host", default=pick("HOST", "host", "127.0.0.1"))
-    ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8000")))
+    ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8765" if FROZEN else "8000")))
+    ap.add_argument("--open-browser", action="store_true", default=FROZEN,
+                    help="ouvre la page dans le navigateur par défaut (actif dans l'exécutable)")
     args = ap.parse_args()
 
     cfg_path = Path(args.config) if args.config else next(
-        (p for p in (BASE_DIR / "providers.json", BASE_DIR / "providers.example.json") if p.exists()), None)
+        (p for p in (APP_DIR / "providers.json", BASE_DIR / "providers.json", BASE_DIR / "providers.example.json")
+         if p.exists()), None)
     if cfg_path and not cfg_path.is_absolute():
-        cfg_path = BASE_DIR / cfg_path
+        cfg_path = APP_DIR / cfg_path
     if not cfg_path or not cfg_path.exists():
         raise SystemExit("Fichier de profils introuvable (providers.json)")
     load_config(cfg_path)
@@ -667,8 +694,18 @@ def main() -> None:
     CONFIG["fallback_module"] = args.fallback_module or CONFIG["fallback_module"]
     CONFIG["ffmpeg_path"] = args.ffmpeg_path
 
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Serveur actif sur http://{args.host}:{args.port} (provider par défaut : {CONFIG['default']})")
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError:
+        if not FROZEN:
+            raise
+        server = ThreadingHTTPServer((args.host, 0), Handler)  # port occupé : un port libre est choisi
+    port = server.server_address[1]
+    url = f"http://{args.host}:{port}/"
+    print(f"Serveur actif sur {url} (provider par défaut : {CONFIG['default']})")
+    if args.open_browser:
+        import webbrowser
+        threading.Timer(0.8, webbrowser.open, args=(url,)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
