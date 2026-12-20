@@ -143,6 +143,8 @@
     .logo img { width: 40px; height: 26px; }
     .go svg { width: 20px; height: 20px; }
     .search .go { display: grid; place-items: center; }
+    .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
+    body.home .burger { visibility: hidden; }
     .chip { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 500; font-size: 14px; }
     .chip:hover { background: #3a3a3a; }
     .chip.on { background: var(--txt); color: #0f0f0f; }
@@ -238,9 +240,9 @@
 </header>
 <div class="scrim" id="scrim" hidden></div>
 <nav class="drawer" id="drawer" hidden>
-  <button type="button" id="kindVideo"><svg viewBox="0 0 24 24"><path d="M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/></svg>Vidéos</button>
-  <button type="button" id="kindPlaylist"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg>Playlists</button>
-  <button type="button" id="kindLocal"><svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM12 5.5v9l6-4.5z"/></svg>Mes playlists</button>
+  <button type="button" data-k="video"><svg viewBox="0 0 24 24"><path d="M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/></svg>Vidéos</button>
+  <button type="button" data-k="playlist"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg>Playlists</button>
+  <button type="button" data-k="local"><svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM12 5.5v9l6-4.5z"/></svg>Mes playlists</button>
 </nav>
 
 <main>
@@ -296,6 +298,7 @@
   </aside>
 </main>
 <section id="home">
+  <div class="chips"><button class="chip" type="button" data-k="video">Vidéos</button><button class="chip" type="button" data-k="playlist">Playlists</button><button class="chip" type="button" data-k="local">Mes playlists</button></div>
   <div id="results" class="grid"><div class="empty">Tape une recherche pour trouver une vidéo ou une playlist.</div></div>
 </section>
 <div class="toast" id="toast"></div>
@@ -1080,10 +1083,9 @@
     setStatus(`Historique : ${list.length} ${searchKind === "playlist" ? "playlist(s)" : "vidéo(s)"}`);
   }
 
+  const kindBtns = document.querySelectorAll("[data-k]");
   function markChips() {
-    $("kindVideo").classList.toggle("on", searchKind === "video");
-    $("kindPlaylist").classList.toggle("on", searchKind === "playlist");
-    $("kindLocal").classList.toggle("on", searchKind === "local");
+    document.querySelectorAll("[data-k]").forEach((b) => b.classList.toggle("on", b.dataset.k === searchKind));
   }
   function setKind(k) {
     searchKind = k;
@@ -1097,9 +1099,7 @@
     if (lastQuery) search(lastQuery);
     else { history.replaceState(null, "", "/?type=" + k); showHistory(); }
   }
-  $("kindVideo").onclick = () => setKind("video");
-  $("kindPlaylist").onclick = () => setKind("playlist");
-  $("kindLocal").onclick = () => setKind("local");
+  kindBtns.forEach((b) => { b.onclick = () => setKind(b.dataset.k); });
   if (isWatch) markChips(); else setKind(searchKind);
   lastQuery = params.get("q") || "";
   $("entry").value = lastQuery;
