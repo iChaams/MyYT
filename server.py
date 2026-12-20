@@ -239,7 +239,7 @@ def fallback_meta(info: dict) -> dict:
 
 # ---------------------------------------------------------------- repli local
 
-def run_fallback(page_url: str, extra_args: tuple | list = ()) -> dict:
+def run_fallback(page_url: str, extra_args: tuple | list = (), _retry: int = 2) -> dict:
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
@@ -276,10 +276,14 @@ def run_fallback(page_url: str, extra_args: tuple | list = ()) -> dict:
     if not videos or not audios:
         raise ResolveError(422, "Le résolveur de repli n'a retourné aucun flux exploitable")
     # mp4 (codec avc1) + m4a : copie sans ré-encodage et lecture native
-    videos.sort(key=lambda f: (str(f.get("vcodec", "")).startswith("avc1"), f.get("ext") == "mp4") + by_height(f),
-                reverse=True)
-    audios.sort(key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0), reverse=True)
+    # les URLs issues de certains clients sont refusées (403) : on les relègue en dernier
+    ok = lambda f: "c=VISIONOS" not in f["url"] and "c%3DVISIONOS" not in f["url"]
+    videos.sort(key=lambda f: (ok(f), str(f.get("vcodec", "")).startswith("avc1"), f.get("ext") == "mp4")
+                + by_height(f), reverse=True)
+    audios.sort(key=lambda f: (ok(f), f.get("ext") == "m4a", f.get("abr") or 0), reverse=True)
     video, audio = videos[0], audios[0]
+    if not (ok(video) and ok(audio)) and _retry > 0:
+        return run_fallback(page_url, extra_args, _retry - 1)
 
     headers = {**(video.get("http_headers") or info.get("http_headers") or {})}
     result = {"videoUrl": video["url"], "audioUrl": audio["url"], "mimeType": "video/mp4",
