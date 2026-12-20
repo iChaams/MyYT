@@ -7,6 +7,7 @@
       "watch_url": "https://www.youtube.com/watch?v={id}",
       "player_endpoint": "https://www.youtube.com/youtubei/v1/player?key={api_key}",
       "search_prefix": "ytsearch",
+      "fallback_args": ["--extractor-args", "youtube:visitor_data={visitor}"],
       "playlist_search_url": "https://www.youtube.com/results?search_query={query}&sp=EgIQAw%253D%253D",
       "playlist_url": "https://www.youtube.com/playlist?list={id}",
       "id_param": "v",

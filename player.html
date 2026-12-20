@@ -42,6 +42,16 @@
     .listhead .lc { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
     .listhead .row { display: flex; gap: 8px; }
     .badge { position: absolute; right: 0; top: 0; bottom: 0; width: 40%; background: rgba(0,0,0,.8); display: grid; place-items: center; text-align: center; font-size: 12px; font-weight: 500; }
+    body.home main, body.watch #home { display: none; }
+    #home { max-width: 1754px; margin: 0 auto; padding: 16px 24px 48px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px 16px; }
+    .grid .empty { grid-column: 1 / -1; text-align: center; margin-top: 15vh; font-size: 16px; }
+    .gcard { cursor: pointer; min-width: 0; }
+    .gcard .thumb { width: 100%; border-radius: 12px; }
+    .gcard .gi { margin-top: 12px; }
+    .gcard .t { font-size: 16px; font-weight: 500; line-height: 22px; max-height: 44px; overflow: hidden; overflow-wrap: anywhere; }
+    .gcard .c { margin-top: 4px; color: var(--muted); font-size: 14px; }
+    .gcard:hover .thumb { border-radius: 0; transition: border-radius .15s; }
     video { width: 100%; height: 100%; display: block; background: #000; }
     h1 { margin: 12px 0 0; font-size: 20px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
     .owner { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
@@ -130,7 +140,7 @@
       <button id="prev" class="nav l" type="button" title="Précédent (Maj+P)" aria-label="Précédent" hidden><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
       <button id="next" class="nav r" type="button" title="Suivant (Maj+N)" aria-label="Suivant" hidden><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
     </div>
-    <h1 id="title">Colle une URL ou un identifiant pour commencer</h1>
+    <h1 id="title">Chargement…</h1>
     <div class="owner" id="owner" hidden>
       <div class="avatar" id="avatar"></div>
       <div><div class="name" id="channel"></div><div class="sub" id="subline"></div></div>
@@ -138,10 +148,6 @@
         <button id="share" class="btn" type="button">
           <svg viewBox="0 0 24 24"><path d="M15 5.63L20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>
           Partager
-        </button>
-        <button id="enqueue" class="btn" type="button">
-          <svg viewBox="0 0 24 24"><path d="M3 6h12v1H3V6zm0 5h12v1H3v-1zm0 5h8v1H3v-1zm13 0v-3h1v3h3v1h-3v3h-1v-3h-3v-1h3z"/></svg>
-          Enregistrer
         </button>
         <label class="switch" title="Lire automatiquement la suite"><input id="autoplay" type="checkbox" checked /><i></i>Lecture auto</label>
       </div>
@@ -151,13 +157,14 @@
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
-    <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button></div>
-    <div class="chips"><button class="chip on" type="button" id="chipResults">Résultats</button><button class="chip" type="button" id="chipQueue">File d'attente</button></div>
     <div id="listhead" class="listhead" hidden></div>
-    <div id="results"><div class="empty">Tape une recherche ou colle une URL.</div></div>
-    <div id="queue" hidden><div class="empty">La file est vide.</div></div>
+    <div id="queue"><div class="empty">La file est vide.</div></div>
   </aside>
 </main>
+<section id="home">
+  <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button></div>
+  <div id="results" class="grid"><div class="empty">Tape une recherche pour trouver une vidéo ou une playlist.</div></div>
+</section>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -167,6 +174,18 @@
   let current = -1;
 
   function setStatus(text, isError, info) {
+    if (!isWatch) {
+      if (isError) {
+        const box = $("results");
+        box.replaceChildren();
+        const msg = document.createElement("div");
+        msg.className = "empty";
+        msg.style.color = "#ff6b6b";
+        msg.textContent = text;
+        box.append(msg);
+      }
+      return;
+    }
     statusEl.textContent = text;
     statusEl.className = isError ? "err" : "";
     details.hidden = !info;
@@ -244,31 +263,32 @@
     await navigator.clipboard.writeText(item.entry).catch(() => {});
     toast("Lien copié dans le presse-papiers");
   };
-  function showTab(name) {
-    $("results").hidden = name !== "results";
-    queueEl.hidden = name !== "queue";
-    $("chipResults").classList.toggle("on", name === "results");
-    $("chipQueue").classList.toggle("on", name === "queue");
-  }
-  $("chipQueue").onclick = () => showTab("queue");
-  $("chipResults").onclick = () => showTab("results");
+  const params = new URLSearchParams(location.search);
+  const isWatch = location.pathname === "/watch";
+  document.body.className = isWatch ? "watch" : "home";
+  let listId = params.get("list") || "";
 
-  let lastResults = null, searchKind = "playlist", lastQuery = "";
+  let searchKind = params.get("type") === "video" ? "video" : "playlist", lastQuery = "";
   const toItem = (r) => ({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
                            duration: r.duration, thumbnail: r.thumbnail });
 
-  function renderResults(list, kind, onPick) {
-    lastResults = { list, kind, onPick };
+  function navigate(path, extra = {}) {
+    const qs = new URLSearchParams(extra);
+    if ($("provider").value) qs.set("provider", $("provider").value);
+    location.href = path + "?" + qs;
+  }
+
+  function renderResults(list, kind) {
     const box = $("results");
     box.replaceChildren();
     if (!list.length) {
       box.innerHTML = '<div class="empty">Aucun résultat.</div>';
       return;
     }
-    list.forEach((r, idx) => {
+    list.forEach((r) => {
       const card = document.createElement("div");
-      card.className = "card";
-      card.onclick = () => onPick(r, idx);
+      card.className = "gcard";
+      card.onclick = () => navigate("/watch", kind === "playlist" ? { list: r.id } : { v: r.id });
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
@@ -278,34 +298,25 @@
         dur.textContent = fmtDur(r.duration);
         thumb.append(dur);
       }
-      const info = document.createElement("div");
-      info.className = "info";
-      const t = document.createElement("div");
-      t.className = "t";
-      t.textContent = r.title || r.id;
-      const c = document.createElement("div");
-      c.className = "c";
-      c.style.whiteSpace = "pre-line";
-      c.textContent = kind === "playlist"
-        ? [r.channel, "Playlist"].filter(Boolean).join("\n")
-        : [r.channel, fmtViews(r.views)].filter(Boolean).join("\n");
-      info.append(t, c);
       if (kind === "playlist") {
         const b = document.createElement("div");
         b.className = "badge";
         b.textContent = "▶ PLAYLIST";
         thumb.append(b);
       }
+      const info = document.createElement("div");
+      info.className = "gi";
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = r.title || r.id;
+      const c = document.createElement("div");
+      c.className = "c";
+      c.textContent = [r.channel, kind === "playlist" ? "Playlist" : fmtViews(r.views)].filter(Boolean).join(" • ");
+      info.append(t, c);
       card.append(thumb, info);
       box.append(card);
     });
   }
-
-  const playItems = (items, i) => {
-    queue.length = 0;
-    items.forEach((r) => queue.push(toItem(r)));
-    playAt(i);
-  };
 
   function setHead(data) {
     const h = $("listhead");
@@ -320,48 +331,50 @@
     c.textContent = [data.channel, `${data.results.length} vidéos`].filter(Boolean).join(" • ");
     const row = document.createElement("div");
     row.className = "row";
-    const mk = (label, fn) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = label; b.onclick = fn; row.append(b); };
-    mk("▶ Tout lire", () => playItems(data.results, 0));
-    mk("Mélanger", () => playItems([...data.results].sort(() => Math.random() - .5), 0));
-    mk("+ File", () => { data.results.forEach((r) => queue.push(toItem(r))); renderQueue(); toast("Playlist ajoutée à la file"); });
-    if (lastQuery) mk("← Retour", () => { setHead(null); search(lastQuery); });
+    const shuffle = document.createElement("button");
+    shuffle.className = "chip";
+    shuffle.textContent = "Mélanger";
+    shuffle.onclick = () => {
+      const keep = queue[current];
+      queue.sort(() => Math.random() - .5);
+      current = Math.max(0, queue.indexOf(keep));
+      renderQueue();
+    };
+    row.append(shuffle);
     h.append(t, c, row);
   }
 
-  async function openPlaylist(id, startVideo) {
-    showTab("results");
-    setHead(null);
-    $("results").innerHTML = '<div class="empty">Chargement de la playlist…</div>';
-    setStatus("Chargement de la playlist…");
-    try {
-      const qs = new URLSearchParams({ list: id });
-      if ($("provider").value) qs.set("provider", $("provider").value);
-      const res = await fetch("/api/playlist?" + qs);
-      const data = await res.json();
-      if (!res.ok) {
-        $("results").innerHTML = "";
-        setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
-        return;
+  // page de visionnage : charge la playlist (ou la vidéo seule) puis lance la lecture
+  async function openWatch() {
+    const entry = params.get("v") || params.get("url") || "";
+    if (listId) {
+      setStatus("Chargement de la playlist…");
+      try {
+        const qs = new URLSearchParams({ list: listId });
+        if ($("provider").value) qs.set("provider", $("provider").value);
+        const res = await fetch("/api/playlist?" + qs);
+        const data = await res.json();
+        if (!res.ok) { setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data); return; }
+        setHead(data);
+        data.results.forEach((r) => queue.push(toItem(r)));
+        const i = queue.findIndex((q) => q.entry === entry);
+        playAt(i < 0 ? 0 : i);
+      } catch (err) {
+        setStatus(`Échec : ${err.message}`, true);
       }
-      setHead(data);
-      renderResults(data.results, "video", (r, i) => playItems(data.results, i));
-      setStatus(`Playlist « ${data.title || id} » : ${data.results.length} vidéos`);
-      if (startVideo !== undefined) {
-        const i = data.results.findIndex((r) => r.id === startVideo);
-        playItems(data.results, i < 0 ? 0 : i);
-      }
-    } catch (err) {
-      $("results").innerHTML = "";
-      setStatus(`Échec : ${err.message}`, true);
+    } else if (entry) {
+      queue.push({ entry, label: entry });
+      playAt(0);
+    } else {
+      location.replace("/");
     }
   }
 
   async function search(q) {
     lastQuery = q;
-    showTab("results");
-    setHead(null);
     $("results").innerHTML = '<div class="empty">Recherche en cours…</div>';
     setStatus("Recherche…");
+    history.replaceState(null, "", "/?" + new URLSearchParams({ q, type: searchKind }));
     try {
       const qs = new URLSearchParams({ q, type: searchKind });
       if ($("provider").value) qs.set("provider", $("provider").value);
@@ -372,9 +385,7 @@
         setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
         return;
       }
-      renderResults(data.results, searchKind, searchKind === "playlist"
-        ? (r) => openPlaylist(r.id)
-        : (r) => { queue.push(toItem(r)); playAt(queue.length - 1); });
+      renderResults(data.results, searchKind);
       setStatus(`${data.results.length} résultat(s) pour « ${q} »`);
     } catch (err) {
       $("results").innerHTML = "";
@@ -390,8 +401,9 @@
   }
   $("kindVideo").onclick = () => setKind("video");
   $("kindPlaylist").onclick = () => setKind("playlist");
-
-  const looksLikeTarget = (s) => /^https?:\/\//i.test(s) || /^[\w-]{11}$/.test(s);
+  setKind(searchKind);
+  lastQuery = params.get("q") || "";
+  $("entry").value = lastQuery;
 
   // lecteur : précédent / suivant (bouton, raccourcis Maj+P / Maj+N, touches média)
   function updateNav() {
@@ -478,6 +490,12 @@
     const item = queue[i];
     if (!item) return;
     current = i;
+    if (isWatch) {
+      const qs = new URLSearchParams({ v: item.entry });
+      if (listId) qs.set("list", listId);
+      if (params.get("provider")) qs.set("provider", params.get("provider"));
+      history.replaceState(null, "", "/watch?" + qs);
+    }
     renderQueue();
     setStatus("Résolution du flux…");
     try {
@@ -646,26 +664,21 @@
     if (split && Math.abs(audio.currentTime - player.currentTime) > 0.3) audio.currentTime = player.currentTime;
   });
 
-  function enqueue() {
-    const entry = $("entry").value.trim();
-    if (!entry) return -1;
-    queue.push({ entry, label: entry });
-    $("entry").value = "";
-    renderQueue();
-    return queue.length - 1;
-  }
-
-  $("enqueue").onclick = () => { const i = enqueue(); if (i === 0 && current < 0) playAt(0); };
+  // barre de recherche : une URL / un identifiant ouvre la page de visionnage, tout autre texte lance une recherche
   $("play").onclick = () => {
     const v = $("entry").value.trim();
     if (!v) return;
     if (/^https?:\/\//i.test(v)) {
       let q = null;
       try { q = new URL(v).searchParams; } catch (e) { /* URL invalide : traitée comme une cible directe */ }
-      if (q && q.get("list")) { openPlaylist(q.get("list"), q.get("v") || undefined); return; }
+      if (q && q.get("list")) { navigate("/watch", q.get("v") ? { list: q.get("list"), v: q.get("v") } : { list: q.get("list") }); return; }
+      if (q && q.get("v")) { navigate("/watch", { v: q.get("v") }); return; }
+      navigate("/watch", { v });
+      return;
     }
-    if (looksLikeTarget(v)) { const i = enqueue(); if (i >= 0) playAt(i); }
-    else search(v);
+    if (/^[\w-]{11}$/.test(v)) { navigate("/watch", { v }); return; }
+    if (isWatch) { navigate("/", { q: v, type: searchKind }); return; }
+    search(v);
   };
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
   player.addEventListener("ended", () => { if ($("autoplay").checked && current + 1 < queue.length) playAt(current + 1); });
@@ -683,6 +696,10 @@
       return;
     }
     setStatus(`Erreur média (code ${player.error ? player.error.code : "?"}) : flux expiré, refusé ou format non supporté.`, true);
+    if ($("autoplay").checked && current + 1 < queue.length) {
+      const failed = current;
+      setTimeout(() => { if (current === failed) goNext(); }, 2500);
+    }
   });
 
   fetch("/api/providers").then((r) => r.json()).then((d) => {
@@ -692,7 +709,11 @@
       o.textContent = p.name + (p.name === d.default ? " (défaut)" : "");
       $("provider").append(o);
     }
+    $("provider").value = params.get("provider") || "";
+    if (isWatch) openWatch();
+    else if (lastQuery) search(lastQuery);
   }).catch(() => setStatus("Impossible de charger les profils.", true));
+  if (!isWatch) setStatus("");
 </script>
 </body>
 </html>

@@ -15,7 +15,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 HTML_FILE = BASE_DIR / "player.html"
-HTML_ROUTES = ("/", "/index.html", "/player.html")
+HTML_ROUTES = ("/", "/index.html", "/player.html", "/watch")
 
 # Blocs promotionnels écartés systématiquement de toute réponse
 PROMO_KEYS = {
@@ -238,11 +238,12 @@ def fallback_meta(info: dict) -> dict:
 
 # ---------------------------------------------------------------- repli local
 
-def run_fallback(page_url: str) -> dict:
+def run_fallback(page_url: str, extra_args: tuple | list = ()) -> dict:
     module = CONFIG["fallback_module"]
     if not module:
         raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
-    cmd = [sys.executable, "-m", module, "--dump-single-json", "--no-playlist", "--no-warnings", page_url]
+    cmd = [sys.executable, "-m", module, "--dump-single-json", "--no-playlist", "--no-warnings",
+           *extra_args, page_url]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
@@ -284,7 +285,8 @@ def run_fallback(page_url: str) -> dict:
               "qualityLabel": f"{video['height']}p" if video.get("height") else None, **fallback_meta(info)}
     if find_ffmpeg():
         result["mode"] = "merged"
-        result["url"] = register_merge(video["url"], audio["url"], headers, info.get("duration"))
+        result["url"] = register_merge(video["url"], audio["url"], headers, info.get("duration"), page_url,
+                                       list(extra_args))
         result["duration"] = info.get("duration")
         result["mseType"] = f'video/mp4; codecs="{video.get("vcodec")}, {audio.get("acodec")}"'
     else:
@@ -306,13 +308,32 @@ def find_ffmpeg() -> str | None:
         return None
 
 
-def register_merge(video_url: str, audio_url: str, headers: dict, duration: float | None = None) -> str:
+def register_merge(video_url: str, audio_url: str, headers: dict, duration: float | None = None,
+                   page_url: str | None = None, extra_args: list | None = None) -> str:
     token = secrets.token_urlsafe(12)
     with MERGE_LOCK:
         if len(MERGE_JOBS) >= 50:
             MERGE_JOBS.pop(next(iter(MERGE_JOBS)))
-        MERGE_JOBS[token] = {"video": video_url, "audio": audio_url, "headers": headers, "duration": duration}
+        MERGE_JOBS[token] = {"video": video_url, "audio": audio_url, "headers": headers, "duration": duration,
+                             "page": page_url, "extra": extra_args or []}
     return f"/api/media?token={token}"
+
+
+def refresh_merge(job: dict) -> bool:
+    """Les URLs de flux peuvent être refusées (403) : on relance le résolveur pour en obtenir de nouvelles."""
+    if not job.get("page"):
+        return False
+    try:
+        fresh = run_fallback(job["page"], job.get("extra") or [])
+    except ResolveError:
+        return False
+    token = (fresh.get("url") or "").partition("token=")[2]
+    with MERGE_LOCK:
+        new = MERGE_JOBS.pop(token, None)
+    if not new:
+        return False
+    job.update(video=new["video"], audio=new["audio"], headers=new["headers"])
+    return True
 
 
 def patch_duration(chunk: bytes, duration: float | None) -> bytes:
@@ -348,17 +369,31 @@ def stream_merge(handler, token: str, start: float = 0.0) -> None:
     if not job or not ffmpeg:
         handler._send_json(404, {"status": "error", "error": "Flux fusionné introuvable ou ffmpeg absent"})
         return
-    hdr = "".join(f"{k}: {v}\r\n" for k, v in job["headers"].items())
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
-    for src in (job["video"], job["audio"]):
-        if start > 0:
-            cmd += ["-ss", f"{start:.3f}"]
-        cmd += ["-headers", hdr, "-reconnect", "1", "-reconnect_streamed", "1", "-i", src]
-    cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    hdr_of = lambda: "".join(f"{k}: {v}\r\n" for k, v in job["headers"].items())
+
+    def launch() -> subprocess.Popen:
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+        for src in (job["video"], job["audio"]):
+            if start > 0:
+                cmd += ["-ss", f"{start:.3f}"]
+            cmd += ["-headers", hdr_of(), "-reconnect", "1", "-reconnect_streamed", "1", "-i", src]
+        cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
+                "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    proc = launch()
     try:
         first = proc.stdout.read(65536)
+        for _ in range(2):
+            if first:
+                break
+            err = proc.stderr.read().decode("utf-8", errors="replace")[-800:]
+            print(f"[fusion] échec, nouvelle tentative avec des URLs rafraîchies : {err.strip()[-200:]}", flush=True)
+            proc.wait()
+            if not refresh_merge(job):
+                break
+            proc = launch()
+            first = proc.stdout.read(65536)
         if not first:
             err = proc.stderr.read().decode("utf-8", errors="replace")[-800:]
             handler._send_json(502, {"status": "error", "error": "Échec de la fusion locale", "stderr": err})
@@ -396,9 +431,11 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
     content_id = extract_content_id(raw_input, profile)
     page_url = profile["watch_url"].format(id=urllib.parse.quote(content_id))
 
-    clean, diag, direct, direct_error = {}, {}, None, None
+    clean, diag, direct, direct_error, visitor = {}, {}, None, None, ""
     try:
+        # la page de consultation est toujours chargée : elle révèle le jeton de visiteur transmis au repli
         cfg = fetch_page_config(profile, content_id)
+        visitor = cfg["visitor"]
         clean = strip_promo(call_player_endpoint(profile, content_id, cfg))
         if raw_mode:
             return 200, {"provider": provider_name, "id": content_id, "raw": clean}
@@ -424,8 +461,9 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
     if not use_fallback:
         raise ResolveError(422, "Aucun flux direct exploitable (statut bloqué, chiffré ou absent)",
                            {"provider": provider_name, "status": status, "direct": diag or direct_error})
+    extra = [a.replace("{visitor}", visitor) for a in profile.get("fallback_args", [])] if visitor else []
     try:
-        fb = run_fallback(page_url)
+        fb = run_fallback(page_url, extra)
     except ResolveError as exc:
         raise ResolveError(exc.status, f"Flux direct et repli en échec : {exc}",
                            {"provider": provider_name, "status": status,
