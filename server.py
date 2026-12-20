@@ -244,7 +244,7 @@ def run_fallback(page_url: str) -> dict:
               "qualityLabel": f"{video['height']}p" if video.get("height") else None, "title": info.get("title")}
     if find_ffmpeg():
         result["mode"] = "merged"
-        result["url"] = register_merge(video["url"], audio["url"], headers)
+        result["url"] = register_merge(video["url"], audio["url"], headers, info.get("duration"))
     else:
         result["mode"] = "split"
         result["url"] = video["url"]
@@ -264,13 +264,40 @@ def find_ffmpeg() -> str | None:
         return None
 
 
-def register_merge(video_url: str, audio_url: str, headers: dict) -> str:
+def register_merge(video_url: str, audio_url: str, headers: dict, duration: float | None = None) -> str:
     token = secrets.token_urlsafe(12)
     with MERGE_LOCK:
         if len(MERGE_JOBS) >= 50:
             MERGE_JOBS.pop(next(iter(MERGE_JOBS)))
-        MERGE_JOBS[token] = {"video": video_url, "audio": audio_url, "headers": headers}
+        MERGE_JOBS[token] = {"video": video_url, "audio": audio_url, "headers": headers, "duration": duration}
     return f"/api/media?token={token}"
+
+
+def patch_duration(chunk: bytes, duration: float | None) -> bytes:
+    """Un mp4 fragmenté n'annonce pas sa durée : on l'écrit dans les en-têtes mvhd, tkhd et mdhd."""
+    if not duration:
+        return chunk
+    data = bytearray(chunk)
+
+    def put(off: int, length: int, ticks: int) -> None:
+        if off + length <= len(data):
+            data[off:off + length] = ticks.to_bytes(length, "big")
+
+    movie_ts = 0
+    for box in (b"mvhd", b"mdhd", b"tkhd"):
+        pos = data.find(box)
+        while pos >= 0 and pos + 40 <= len(data):
+            v1 = data[pos + 4] == 1
+            if box == b"tkhd":
+                put(pos + (32 if v1 else 24), 8 if v1 else 4, int(duration * movie_ts))
+            else:
+                ts_off = pos + (24 if v1 else 16)
+                ts = int.from_bytes(data[ts_off:ts_off + 4], "big")
+                if box == b"mvhd":
+                    movie_ts = ts
+                put(ts_off + 4, 8 if v1 else 4, int(duration * ts))
+            pos = data.find(box, pos + 4)
+    return bytes(data)
 
 
 def stream_merge(handler, token: str) -> None:
@@ -296,7 +323,7 @@ def stream_merge(handler, token: str) -> None:
         handler.send_header("Content-Type", "video/mp4")
         handler.send_header("Cache-Control", "no-store")
         handler.end_headers()
-        handler.wfile.write(first)
+        handler.wfile.write(patch_duration(first, job.get("duration")))
         while True:
             chunk = proc.stdout.read(65536)
             if not chunk:
