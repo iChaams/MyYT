@@ -1,4 +1,5 @@
 import argparse
+import configparser
 import json
 import os
 import re
@@ -196,6 +197,31 @@ def diagnostics(clean: dict) -> dict:
     }
 
 
+def direct_meta(clean: dict) -> dict:
+    d = clean.get("videoDetails") or {}
+    thumbs = (d.get("thumbnail") or {}).get("thumbnails") or []
+    return {
+        "title": d.get("title"),
+        "channel": d.get("author"),
+        "views": int(d["viewCount"]) if str(d.get("viewCount", "")).isdigit() else None,
+        "description": d.get("shortDescription"),
+        "duration": int(d["lengthSeconds"]) if str(d.get("lengthSeconds", "")).isdigit() else None,
+        "thumbnail": thumbs[-1].get("url") if thumbs else None,
+    }
+
+
+def fallback_meta(info: dict) -> dict:
+    return {
+        "title": info.get("title"),
+        "channel": info.get("channel") or info.get("uploader"),
+        "views": info.get("view_count"),
+        "description": info.get("description"),
+        "duration": info.get("duration"),
+        "thumbnail": info.get("thumbnail"),
+        "uploadDate": info.get("upload_date"),
+    }
+
+
 # ---------------------------------------------------------------- repli local
 
 def run_fallback(page_url: str) -> dict:
@@ -227,7 +253,7 @@ def run_fallback(page_url: str) -> dict:
     if muxed:
         best = muxed[0]
         return {"mode": "single", "url": best["url"], "mimeType": f"video/{best.get('ext')}",
-                "qualityLabel": f"{best['height']}p" if best.get("height") else None, "title": info.get("title")}
+                "qualityLabel": f"{best['height']}p" if best.get("height") else None, **fallback_meta(info)}
 
     videos = [f for f in formats if has_v(f) and not has_a(f) and (f.get("height") or 0) <= MAX_HEIGHT]
     audios = [f for f in formats if has_a(f) and not has_v(f)]
@@ -241,7 +267,7 @@ def run_fallback(page_url: str) -> dict:
 
     headers = {**(video.get("http_headers") or info.get("http_headers") or {})}
     result = {"videoUrl": video["url"], "audioUrl": audio["url"], "mimeType": "video/mp4",
-              "qualityLabel": f"{video['height']}p" if video.get("height") else None, "title": info.get("title")}
+              "qualityLabel": f"{video['height']}p" if video.get("height") else None, **fallback_meta(info)}
     if find_ffmpeg():
         result["mode"] = "merged"
         result["url"] = register_merge(video["url"], audio["url"], headers, info.get("duration"))
@@ -374,7 +400,7 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
     status = (clean.get("playabilityStatus") or {}).get("status")
     if direct:
         return 200, {"source": "direct", "provider": provider_name, "id": content_id,
-                     "status": status, **direct, "title": diag.get("title")}
+                     "status": status, **direct, **direct_meta(clean)}
 
     if not use_fallback:
         raise ResolveError(422, "Aucun flux direct exploitable (statut bloqué, chiffré ou absent)",
@@ -442,18 +468,37 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} [{self.log_date_time_string()}] {format % args}")
 
 
+def load_settings(path: Path) -> dict:
+    """Lit la section [server] du fichier ini (valeurs vides ignorées)."""
+    parser = configparser.ConfigParser()
+    if path.exists():
+        parser.read(path, encoding="utf-8")
+    return {k: v.strip() for k, v in parser["server"].items() if v.strip()} if parser.has_section("server") else {}
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Lecteur local de flux")
-    ap.add_argument("--config", default=os.environ.get("PROVIDERS_FILE"), help="fichier JSON de profils")
-    ap.add_argument("--provider", default=os.environ.get("PROVIDER"), help="profil actif par défaut")
-    ap.add_argument("--fallback-module", default=os.environ.get("FALLBACK_MODULE"), help="module CLI de repli")
-    ap.add_argument("--ffmpeg-path", default=os.environ.get("FFMPEG_PATH"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--settings", default=os.environ.get("SETTINGS_FILE") or str(BASE_DIR / "settings.ini"))
+    known, _ = pre.parse_known_args()
+    ini = load_settings(Path(known.settings))
+
+    # priorité : ligne de commande > variable d'environnement > fichier ini > profils JSON
+    def pick(env: str, key: str, default=None):
+        return os.environ.get(env) or ini.get(key) or default
+
+    ap = argparse.ArgumentParser(description="Lecteur local de flux", parents=[pre])
+    ap.add_argument("--config", default=pick("PROVIDERS_FILE", "providers_file"), help="fichier JSON de profils")
+    ap.add_argument("--provider", default=pick("PROVIDER", "provider"), help="profil actif par défaut")
+    ap.add_argument("--fallback-module", default=pick("FALLBACK_MODULE", "fallback_module"), help="module CLI de repli")
+    ap.add_argument("--ffmpeg-path", default=pick("FFMPEG_PATH", "ffmpeg_path"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
+    ap.add_argument("--host", default=pick("HOST", "host", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8000")))
     args = ap.parse_args()
 
     cfg_path = Path(args.config) if args.config else next(
         (p for p in (BASE_DIR / "providers.json", BASE_DIR / "providers.example.json") if p.exists()), None)
+    if cfg_path and not cfg_path.is_absolute():
+        cfg_path = BASE_DIR / cfg_path
     if not cfg_path or not cfg_path.exists():
         raise SystemExit("Fichier de profils introuvable (providers.json)")
     load_config(cfg_path)

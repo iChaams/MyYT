@@ -5,35 +5,92 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lecteur local</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; }
-    .bar { display: flex; gap: .5rem; margin-bottom: .75rem; flex-wrap: wrap; align-items: center; }
-    input, select, button { padding: .5rem; font-size: 1rem; }
-    #entry { flex: 1; min-width: 240px; }
-    button { cursor: pointer; }
-    video { width: 100%; max-height: 65vh; background: #000; border-radius: 8px; }
-    #status { margin: .75rem 0; font-size: .9rem; }
-    #status.err { color: #b00020; }
-    pre { background: #f4f4f4; padding: .5rem; overflow: auto; max-height: 220px; }
-    #queue li { margin: .25rem 0; }
-    #queue li.current a { font-weight: bold; }
-    .badge { font-size: .75rem; padding: 0 .4rem; border-radius: 4px; background: #ddd; margin-left: .4rem; }
+    :root { --bg:#0f0f0f; --hover:#272727; --chip:#272727; --txt:#f1f1f1; --muted:#aaa; --line:#3f3f3f; --accent:#3ea6ff; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--txt); font-family: Roboto, Arial, sans-serif; font-size: 14px; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    header { position: sticky; top: 0; z-index: 10; height: 56px; padding: 0 16px; background: var(--bg);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 16px; min-width: 150px; font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
+    .burger { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; font-size: 20px; }
+    .burger:hover { background: var(--hover); }
+    .search { flex: 0 1 720px; display: flex; align-items: center; min-width: 0; }
+    .search .field { flex: 1; display: flex; height: 40px; border: 1px solid var(--line); border-radius: 40px 0 0 40px;
+      background: #121212; padding: 0 16px; align-items: center; min-width: 0; }
+    .search .field:focus-within { border-color: #1c62b9; }
+    .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--txt); font-size: 16px; }
+    .search .go { width: 64px; height: 40px; border: 1px solid var(--line); border-left: 0; border-radius: 0 40px 40px 0;
+      background: var(--chip); font-size: 16px; }
+    .search .go:hover { background: #3a3a3a; }
+    .tools { display: flex; align-items: center; gap: 8px; min-width: 150px; justify-content: flex-end; }
+    select { height: 32px; border: 0; border-radius: 8px; background: var(--chip); color: var(--txt); padding: 0 8px; max-width: 140px; }
+    label.chk { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 402px; gap: 24px; max-width: 1754px; margin: 0 auto; padding: 24px 24px 48px; }
+    @media (max-width: 1000px) { main { grid-template-columns: 1fr; padding: 0 0 32px; } .brand, .tools { min-width: 0; } .brand span { display: none; } }
+    .primary { min-width: 0; }
+    .screen { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+    video { width: 100%; height: 100%; display: block; background: #000; }
+    h1 { margin: 12px 0 0; font-size: 20px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
+    .owner { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; background: #3d3d3d; display: grid; place-items: center; font-weight: 700; flex: none; }
+    .owner .name { font-weight: 500; font-size: 16px; }
+    .owner .sub { color: var(--muted); font-size: 12px; }
+    .desc { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--chip); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: hidden; cursor: pointer; }
+    .desc.open { max-height: none; }
+    .desc b { display: block; margin-bottom: 4px; }
+    .desc:hover { background: #3a3a3a; }
+    #status { margin-top: 12px; color: var(--muted); font-size: 13px; }
+    #status.err { color: #ff6b6b; }
+    pre { background: #181818; padding: 8px; border-radius: 8px; overflow: auto; max-height: 220px; font-size: 12px; }
+    .side h2 { margin: 0 0 12px; font-size: 16px; font-weight: 500; }
+    .empty { color: var(--muted); }
+    .card { display: flex; gap: 8px; padding: 4px; margin-bottom: 8px; border-radius: 12px; cursor: pointer; position: relative; }
+    .card:hover { background: var(--hover); }
+    .card.current { background: #272727; }
+    .thumb { position: relative; flex: none; width: 168px; aspect-ratio: 16 / 9; border-radius: 8px; background: #272727 center / cover; overflow: hidden; }
+    .dur { position: absolute; right: 4px; bottom: 4px; padding: 1px 4px; border-radius: 4px; background: rgba(0,0,0,.8); font-size: 12px; font-weight: 500; }
+    .info { min-width: 0; flex: 1; }
+    .info .t { font-size: 14px; font-weight: 500; line-height: 20px; max-height: 40px; overflow: hidden; overflow-wrap: anywhere; }
+    .info .c { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 18px; }
+    .rm { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: none; }
+    .card:hover .rm { display: block; }
+    .rm:hover { background: #3a3a3a; color: var(--txt); }
+    .btn { height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--chip); font-weight: 500; }
+    .btn:hover { background: #3a3a3a; }
   </style>
 </head>
 <body>
-<div class="bar">
-  <select id="provider" title="Domaine cible"><option value="">Détection automatique</option></select>
-  <input id="entry" type="text" placeholder="URL de la page de consultation ou identifiant" />
-  <label><input id="fallback" type="checkbox" checked /> repli</label>
-  <button id="play" type="button">Lire</button>
-  <button id="enqueue" type="button">Ajouter à la file</button>
-</div>
+<header>
+  <div class="brand"><button class="burger" type="button" aria-label="Menu">☰</button><span>Lecteur</span></div>
+  <div class="search">
+    <div class="field"><input id="entry" type="text" placeholder="Rechercher ou coller une URL" autocomplete="off" /></div>
+    <button id="play" class="go" type="button" title="Lire">🔍</button>
+  </div>
+  <div class="tools">
+    <select id="provider" title="Domaine cible"><option value="">Auto</option></select>
+    <label class="chk"><input id="fallback" type="checkbox" checked /> repli</label>
+  </div>
+</header>
 
-<video id="player" controls autoplay playsinline></video>
-<div id="status">Prêt.</div>
-<pre id="details" hidden></pre>
-
-<h3>File de lecture</h3>
-<ol id="queue"></ol>
+<main>
+  <section class="primary">
+    <div class="screen"><video id="player" controls autoplay playsinline></video></div>
+    <h1 id="title">Colle une URL ou un identifiant pour commencer</h1>
+    <div class="owner" id="owner" hidden>
+      <div class="avatar" id="avatar"></div>
+      <div><div class="name" id="channel"></div><div class="sub" id="views"></div></div>
+      <button id="enqueue" class="btn" type="button" style="margin-left:auto">Ajouter à la file</button>
+    </div>
+    <div class="desc" id="desc" hidden></div>
+    <div id="status">Prêt.</div>
+    <pre id="details" hidden></pre>
+  </section>
+  <aside class="side">
+    <h2>À suivre</h2>
+    <div id="queue"><div class="empty">La file est vide.</div></div>
+  </aside>
+</main>
 
 <script>
   const $ = (id) => document.getElementById(id);
@@ -48,26 +105,79 @@
     details.textContent = info ? JSON.stringify(info, null, 2) : "";
   }
 
+  const fmtDur = (s) => {
+    if (!s) return "";
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
+  };
+  const fmtViews = (n) => n == null ? "" : new Intl.NumberFormat("fr-FR").format(n) + " vues";
+
+  function showMeta(item) {
+    $("title").textContent = item.label;
+    document.title = item.label;
+    $("owner").hidden = false;
+    $("channel").textContent = item.channel || "";
+    $("avatar").textContent = (item.channel || "?").trim().charAt(0).toUpperCase();
+    $("views").textContent = fmtViews(item.views);
+    const d = $("desc");
+    d.hidden = !item.description;
+    d.classList.remove("open");
+    d.replaceChildren();
+    if (item.description) {
+      const head = document.createElement("b");
+      head.textContent = [fmtViews(item.views), fmtUploadDate(item.uploadDate)].filter(Boolean).join("  ");
+      d.append(head, item.description);
+    }
+  }
+
+  function fmtUploadDate(s) {
+    return s && /^\d{8}$/.test(s) ? `${s.slice(6)}/${s.slice(4, 6)}/${s.slice(0, 4)}` : "";
+  }
+
+  $("desc").onclick = () => $("desc").classList.toggle("open");
+
   function renderQueue() {
     queueEl.replaceChildren();
+    if (!queue.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "La file est vide.";
+      queueEl.append(empty);
+      return;
+    }
     queue.forEach((item, i) => {
-      const li = document.createElement("li");
-      if (i === current) li.className = "current";
-      const open = document.createElement("a");
-      open.href = "#";
-      open.textContent = item.label;
-      open.onclick = (e) => { e.preventDefault(); playAt(i); };
-      const rm = document.createElement("button");
-      rm.textContent = "✕";
-      rm.onclick = () => { queue.splice(i, 1); if (i < current) current--; renderQueue(); };
-      li.append(open, " ", rm);
-      if (item.source) {
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = item.source;
-        li.append(badge);
+      const card = document.createElement("div");
+      card.className = "card" + (i === current ? " current" : "");
+      card.onclick = () => playAt(i);
+
+      const thumb = document.createElement("div");
+      thumb.className = "thumb";
+      if (item.thumbnail) thumb.style.backgroundImage = `url("${item.thumbnail}")`;
+      if (item.duration) {
+        const dur = document.createElement("span");
+        dur.className = "dur";
+        dur.textContent = fmtDur(item.duration);
+        thumb.append(dur);
       }
-      queueEl.append(li);
+
+      const info = document.createElement("div");
+      info.className = "info";
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = item.label;
+      const c = document.createElement("div");
+      c.className = "c";
+      c.textContent = [item.channel, fmtViews(item.views)].filter(Boolean).join(" • ");
+      info.append(t, c);
+
+      const rm = document.createElement("button");
+      rm.className = "rm";
+      rm.textContent = "✕";
+      rm.title = "Retirer";
+      rm.onclick = (e) => { e.stopPropagation(); queue.splice(i, 1); if (i < current) current--; renderQueue(); };
+
+      card.append(thumb, info, rm);
+      queueEl.append(card);
     });
   }
 
@@ -92,9 +202,12 @@
         setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
         return;
       }
-      item.label = data.title || item.entry;
-      item.source = data.source;
+      Object.assign(item, {
+        label: data.title || item.entry, source: data.source, channel: data.channel, views: data.views,
+        description: data.description, duration: data.duration, thumbnail: data.thumbnail, uploadDate: data.uploadDate,
+      });
       renderQueue();
+      showMeta(item);
       startPlayback(data);
       setStatus(`Lecture (${data.source}${data.mode ? ", " + data.mode : ""}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
     } catch (err) {
