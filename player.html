@@ -422,11 +422,15 @@
     shuffle.title = "Lecture aléatoire";
     shuffle.innerHTML = `<svg viewBox="0 0 24 24"><path d="${SHUFFLE}"/></svg>`;
     shuffle.onclick = () => {
-      const keep = queue[current];
-      queue.sort(() => Math.random() - .5);
-      current = Math.max(0, queue.indexOf(keep));
-      renderQueue();
+      shuffleOn = !shuffleOn;
+      shuffle.style.opacity = shuffleOn ? "1" : ".5";
+      shuffle.style.color = shuffleOn ? "#3ea6ff" : "";
+      played.clear();
+      backStack = [];
+      if (queue[current]) played.add(queue[current].entry);
+      updateNav();
     };
+    shuffle.style.opacity = ".5";
     row.append(shuffle);
     h.append(t, c, row);
   }
@@ -556,13 +560,30 @@
   $("entry").value = lastQuery;
 
   // lecteur : précédent / suivant (bouton, raccourcis Maj+P / Maj+N, touches média)
+  let shuffleOn = false, backStack = [];
+  const played = new Set();
+  const unplayed = () => queue.map((_, i) => i).filter((i) => i !== current && !played.has(queue[i].entry));
   function updateNav() {
     $("prev").hidden = $("next").hidden = queue.length < 2;
-    $("prev").disabled = current <= 0;
-    $("next").disabled = current < 0 || current >= queue.length - 1;
+    $("prev").disabled = shuffleOn ? !backStack.length : current <= 0;
+    $("next").disabled = current < 0 || (shuffleOn ? !unplayed().length : current >= queue.length - 1);
   }
-  const goPrev = () => { if (current > 0) playAt(current - 1); };
-  const goNext = () => { if (current + 1 < queue.length) playAt(current + 1); };
+  // en mode aléatoire : tirage parmi les titres pas encore lus, sans répétition
+  const nextIndex = () => {
+    if (!shuffleOn) return current + 1 < queue.length ? current + 1 : -1;
+    const c = unplayed();
+    return c.length ? c[Math.floor(Math.random() * c.length)] : -1;
+  };
+  const goPrev = () => {
+    if (shuffleOn) { if (backStack.length) playAt(backStack.pop(), false, true); }
+    else if (current > 0) playAt(current - 1);
+  };
+  const goNext = () => {
+    const n = nextIndex();
+    if (n < 0) return;
+    if (shuffleOn) backStack.push(current);
+    playAt(n);
+  };
   $("prev").onclick = goPrev;
   $("next").onclick = goNext;
   document.addEventListener("keydown", (e) => {
@@ -682,13 +703,14 @@
     p.then((r) => { if (!r.res.ok) prefetched.delete(item.entry); }, () => prefetched.delete(item.entry));
   }
 
-  async function playAt(i, skipDirect = false) {
+  async function playAt(i, skipDirect = false, back = false) {
     const item = queue[i];
     if (!item) return;
     const seq = ++playSeq;
     progressOn = false;
     $("screen").classList.add("loading");
     current = i;
+    played.add(item.entry);
     if (isWatch && listId) updateHistory("playlist", listId, { v: item.entry, index: i + 1, t: 0 });
     if (isWatch) {
       const qs = new URLSearchParams({ v: item.entry });
@@ -724,8 +746,8 @@
                                          views: item.views, duration: item.duration, thumbnail: item.thumbnail });
       startPlayback(data);
       setStatus(`Lecture (${data.source}${data.mode ? ", " + data.mode : ""}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
-      prefetch(i + 1);
-      prefetch(i - 1);
+      if (!shuffleOn) { prefetch(i + 1); prefetch(i - 1); }
+      updateNav();
     } catch (err) {
       if (seq === playSeq) setStatus(`Échec : ${err.message}`, true);
     }
@@ -911,7 +933,7 @@
     search(v);
   };
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
-  player.addEventListener("ended", () => { if ($("autoplay").checked && current + 1 < queue.length) playAt(current + 1); });
+  player.addEventListener("ended", () => { if ($("autoplay").checked) goNext(); });
   player.addEventListener("error", () => {
     // flux direct illisible dans le navigateur : on relance via le résolveur de repli
     if (currentData && currentData.source === "direct" && !currentData.retried && current >= 0) {
@@ -926,7 +948,7 @@
       return;
     }
     setStatus(`Erreur média (code ${player.error ? player.error.code : "?"}) : flux expiré, refusé ou format non supporté.`, true);
-    if ($("autoplay").checked && current + 1 < queue.length) {
+    if ($("autoplay").checked && nextIndex() >= 0) {
       const failed = current;
       setTimeout(() => { if (current === failed) goNext(); }, 2500);
     }
