@@ -15,6 +15,12 @@
     .brand { display: flex; align-items: center; gap: 16px; min-width: 150px; font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
     .burger { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; font-size: 20px; }
     .burger:hover { background: var(--hover); }
+    .drawer { position: fixed; top: 56px; left: 0; bottom: 0; z-index: 30; width: 240px; padding: 12px; overflow-y: auto; background: var(--bg); }
+    .drawer button { display: flex; align-items: center; gap: 24px; width: 100%; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; font-size: 14px; text-align: left; }
+    .drawer button:hover { background: var(--hover); }
+    .drawer button.on { background: var(--chip); font-weight: 500; }
+    .drawer svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
+    .scrim { position: fixed; inset: 56px 0 0 0; z-index: 25; background: rgba(0,0,0,.5); }
     .search { flex: 0 1 720px; display: flex; align-items: center; min-width: 0; }
     .search .field { flex: 1; display: flex; height: 40px; border: 1px solid var(--line); border-radius: 40px 0 0 40px;
       background: #121212; padding: 0 16px; align-items: center; min-width: 0; }
@@ -137,7 +143,6 @@
     .logo img { width: 40px; height: 26px; }
     .go svg { width: 20px; height: 20px; }
     .search .go { display: grid; place-items: center; }
-    .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
     .chip { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 500; font-size: 14px; }
     .chip:hover { background: #3a3a3a; }
     .chip.on { background: var(--txt); color: #0f0f0f; }
@@ -215,7 +220,7 @@
 <body>
 <header>
   <div class="brand">
-    <button class="burger" id="burger" type="button" aria-label="Mode cinéma" title="Mode cinéma">
+    <button class="burger" id="burger" type="button" aria-label="Menu" title="Menu">
       <svg class="icon" viewBox="0 0 24 24"><path d="M21 6H3V5h18v1zm0 5H3v1h18v-1zm0 6H3v1h18v-1z"/></svg>
     </button>
     <a class="logo" href="/" aria-label="Accueil">
@@ -231,6 +236,12 @@
   </div>
   <div class="tools"></div>
 </header>
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden>
+  <button type="button" id="kindVideo"><svg viewBox="0 0 24 24"><path d="M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/></svg>Vidéos</button>
+  <button type="button" id="kindPlaylist"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg>Playlists</button>
+  <button type="button" id="kindLocal"><svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM12 5.5v9l6-4.5z"/></svg>Mes playlists</button>
+</nav>
 
 <main>
   <section class="primary">
@@ -270,14 +281,10 @@
           </button>
           <div class="dropmenu" id="saveMenu" hidden></div>
         </div>
-        <button id="share" class="btn" type="button">
-          <svg viewBox="0 0 24 24"><path d="M15 5.63L20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>
-          Partager
-        </button>
       </div>
     </div>
     <div class="desc" id="desc" hidden></div>
-    <div id="status">Prêt.</div>
+    <div id="status" hidden></div>
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
@@ -289,7 +296,6 @@
   </aside>
 </main>
 <section id="home">
-  <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button><button class="chip" type="button" id="kindLocal">Mes playlists</button></div>
   <div id="results" class="grid"><div class="empty">Tape une recherche pour trouver une vidéo ou une playlist.</div></div>
 </section>
 <div class="toast" id="toast"></div>
@@ -315,6 +321,7 @@
     }
     statusEl.textContent = text;
     statusEl.className = isError ? "err" : "";
+    statusEl.hidden = !isError;
     $("perr").hidden = !isError;
     $("perr").textContent = isError ? text : "";
     if (isError) $("screen").classList.remove("loading");
@@ -386,13 +393,10 @@
     d.classList.toggle("open");
     d.querySelector(".more").textContent = d.classList.contains("open") ? "Afficher moins" : "…plus";
   };
-  $("burger").onclick = () => document.body.classList.toggle("wide");
-  $("share").onclick = async () => {
-    const item = queue[current];
-    if (!item) return;
-    await navigator.clipboard.writeText(item.entry).catch(() => {});
-    toast("Lien copié dans le presse-papiers");
-  };
+  const setDrawer = (open) => { $("drawer").hidden = $("scrim").hidden = !open; };
+  $("burger").onclick = () => setDrawer($("drawer").hidden);
+  $("scrim").onclick = () => setDrawer(false);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("drawer").hidden) setDrawer(false); });
   const params = new URLSearchParams(location.search);
   const isWatch = location.pathname === "/watch";
   document.body.className = isWatch ? "watch" : "home";
@@ -1084,17 +1088,19 @@
   function setKind(k) {
     searchKind = k;
     markChips();
+    setDrawer(false);
+    if (isWatch) { location.href = "/?type=" + k; return; }
     if (k === "local") {
-      if (!isWatch) { history.replaceState(null, "", "/?type=local"); showLocal(); }
+      history.replaceState(null, "", "/?type=local"); showLocal();
       return;
     }
     if (lastQuery) search(lastQuery);
-    else if (!isWatch) { history.replaceState(null, "", "/?type=" + k); showHistory(); }
+    else { history.replaceState(null, "", "/?type=" + k); showHistory(); }
   }
   $("kindVideo").onclick = () => setKind("video");
   $("kindPlaylist").onclick = () => setKind("playlist");
   $("kindLocal").onclick = () => setKind("local");
-  setKind(searchKind);
+  if (isWatch) markChips(); else setKind(searchKind);
   lastQuery = params.get("q") || "";
   $("entry").value = lastQuery;
 
@@ -1642,7 +1648,7 @@
   $("gear").onclick = (e) => { e.stopPropagation(); renderMenu(); menu.hidden = !menu.hidden; };
   document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
 
-  const toggleTheater = () => document.body.classList.toggle("wide");
+  const toggleTheater = () => { if (isWatch) document.body.classList.toggle("wide"); };
   $("theater").onclick = toggleTheater;
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen(); else screen.requestFullscreen().catch(() => {});
