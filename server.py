@@ -51,6 +51,7 @@ def load_config(path: Path) -> None:
     if not providers:
         raise SystemExit(f"Aucun profil provider dans {path}")
     CONFIG["providers"] = providers
+    CONFIG["fallback_module"] = data.get("fallback_module")
     CONFIG["default"] = data.get("default") or data.get("default_provider") or next(iter(providers))
     if CONFIG["default"] not in providers:
         raise SystemExit(f"Profil par défaut inconnu : {CONFIG['default']}")
@@ -426,7 +427,7 @@ def main() -> None:
         if not found:
             raise SystemExit(f"Provider inconnu : {args.provider}")
         CONFIG["default"] = found[0]
-    CONFIG["fallback_module"] = args.fallback_module
+    CONFIG["fallback_module"] = args.fallback_module or CONFIG["fallback_module"]
     CONFIG["ffmpeg_path"] = args.ffmpeg_path
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
