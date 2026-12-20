@@ -183,6 +183,20 @@ def pick_direct(clean: dict) -> dict | None:
     }
 
 
+def probe_stream(url: str, profile: dict) -> str | None:
+    """Vérifie côté serveur que le flux direct est lisible ; renvoie la cause du refus, sinon None."""
+    headers = dict(profile.get("headers", {}))
+    headers["Range"] = "bytes=0-1"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return None if resp.status in (200, 206) else f"HTTP {resp.status}"
+    except urllib.error.HTTPError as exc:
+        return f"HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return f"réseau : {exc}"
+
+
 def diagnostics(clean: dict) -> dict:
     streaming = clean.get("streamingData") or {}
     playability = clean.get("playabilityStatus") or {}
@@ -390,8 +404,13 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
             return 200, {"provider": provider_name, "id": content_id, "raw": clean}
         status = (clean.get("playabilityStatus") or {}).get("status")
         diag = diagnostics(clean)
-        if status in (None, "OK"):
+        if status in (None, "OK") and params.get("direct") != "0":
             direct = pick_direct(clean)
+            if direct:
+                refusal = probe_stream(direct["url"], profile)
+                if refusal:
+                    direct_error = {"error": f"Flux direct refusé ({refusal})"}
+                    direct = None
     except ResolveError as exc:
         if raw_mode or not use_fallback:
             raise

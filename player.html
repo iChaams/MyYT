@@ -181,22 +181,23 @@
     });
   }
 
-  function buildQuery(entry) {
+  function buildQuery(entry, skipDirect) {
     const qs = new URLSearchParams();
     qs.set(/^https?:\/\//i.test(entry) ? "url" : "videoId", entry);
     if ($("provider").value) qs.set("provider", $("provider").value);
     qs.set("fallback", $("fallback").checked ? "1" : "0");
+    if (skipDirect) { qs.set("direct", "0"); qs.set("fallback", "1"); }
     return qs;
   }
 
-  async function playAt(i) {
+  async function playAt(i, skipDirect = false) {
     const item = queue[i];
     if (!item) return;
     current = i;
     renderQueue();
     setStatus("Résolution du flux…");
     try {
-      const res = await fetch("/api/stream?" + buildQuery(item.entry));
+      const res = await fetch("/api/stream?" + buildQuery(item.entry, skipDirect));
       const data = await res.json();
       if (!res.ok || !data.url) {
         setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
@@ -375,6 +376,12 @@
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
   player.addEventListener("ended", () => { if (current + 1 < queue.length) playAt(current + 1); });
   player.addEventListener("error", () => {
+    // flux direct illisible dans le navigateur : on relance via le résolveur de repli
+    if (currentData && currentData.source === "direct" && !currentData.retried && current >= 0) {
+      currentData.retried = true;
+      playAt(current, true);
+      return;
+    }
     // fusion locale en échec : repli automatique sur deux flux synchronisés
     if (!split && currentData && currentData.mode === "merged" && currentData.videoUrl && currentData.audioUrl) {
       if (mse) { stopMse(); startNative(currentData); return; }
