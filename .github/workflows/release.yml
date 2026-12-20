@@ -10,7 +10,17 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+            exe: LYT-Premium.exe
+          - os: ubuntu-latest
+            target: linux
+            exe: LYT-Premium
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -21,7 +31,8 @@ jobs:
       - name: Installer les dépendances
         run: python -m pip install --upgrade pip pyinstaller -r requirements.txt
 
-      - name: Construire l'exécutable
+      - name: Construire l'exécutable (Windows)
+        if: matrix.target == 'windows'
         run: >
           pyinstaller --onefile --noconsole --name LYT-Premium --icon icon.ico
           --add-data "player.html;."
@@ -31,33 +42,53 @@ jobs:
           --collect-all webview
           server.py
 
+      - name: Construire l'exécutable (Linux)
+        if: matrix.target == 'linux'
+        run: >
+          pyinstaller --onefile --name LYT-Premium
+          --add-data "player.html:."
+          --add-data "providers.json:."
+          --collect-all yt_dlp
+          --collect-all imageio_ffmpeg
+          server.py
+
       - name: Vérifier le démarrage
-        shell: pwsh
+        shell: bash
         run: |
-          $p = Start-Process dist\LYT-Premium.exe -ArgumentList "--port","8765" -PassThru
-          try {
-            $ok = $false
-            foreach ($i in 1..30) {
-              Start-Sleep -Seconds 2
-              try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/api/providers -UseBasicParsing).StatusCode -eq 200; if ($ok) { break } } catch {}
-            }
-            if (-not $ok) { throw "le serveur n'a pas démarré" }
-          } finally {
-            Stop-Process -Id $p.Id -Force
-          }
+          dist/${{ matrix.exe }} --port 8765 > /dev/null 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 30); do
+            sleep 2
+            if curl -fs http://127.0.0.1:8765/api/providers > /dev/null; then ok=1; break; fi
+          done
+          kill $pid 2>/dev/null || true
+          [ "$ok" = 1 ] || { echo "le serveur n'a pas démarré"; exit 1; }
+
+      - name: Créer l'archive 7z
+        shell: bash
+        run: |
+          mkdir pack
+          cp dist/${{ matrix.exe }} settings.ini pack/
+          cd pack
+          7z a ../LYT-Premium-${{ matrix.target }}.7z ${{ matrix.exe }} settings.ini
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LYT-Premium
-          path: |
-            dist/LYT-Premium.exe
-            settings.ini
+          name: LYT-Premium-${{ matrix.target }}
+          path: LYT-Premium-${{ matrix.target }}.7z
 
-      - name: Publier la release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: |
-            dist/LYT-Premium.exe
-            settings.ini
+          pattern: LYT-Premium-*
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: LYT-Premium-*.7z
           generate_release_notes: true
