@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -384,14 +385,17 @@ def stream_merge(handler, token: str, start: float = 0.0) -> None:
     proc = launch()
     try:
         first = proc.stdout.read(65536)
-        for _ in range(2):
+        # un 403 sporadique est fréquent : on retente d'abord les mêmes URLs, puis une fois avec des URLs rafraîchies
+        for attempt in range(4):
             if first:
                 break
             err = proc.stderr.read().decode("utf-8", errors="replace")[-800:]
-            print(f"[fusion] échec, nouvelle tentative avec des URLs rafraîchies : {err.strip()[-200:]}", flush=True)
             proc.wait()
-            if not refresh_merge(job):
+            refresh = attempt == 2
+            print(f"[fusion] échec ({'URLs rafraîchies' if refresh else 'même URLs'}) : {err.strip()[-120:]}", flush=True)
+            if refresh and not refresh_merge(job):
                 break
+            time.sleep(1.0)
             proc = launch()
             first = proc.stdout.read(65536)
         if not first:

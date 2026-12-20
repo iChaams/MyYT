@@ -288,7 +288,11 @@
     list.forEach((r) => {
       const card = document.createElement("div");
       card.className = "gcard";
-      card.onclick = () => navigate("/watch", kind === "playlist" ? { list: r.id } : { v: r.id });
+      card.onclick = () => {
+        const resume = r.t > 5 ? { t: r.t } : {};
+        if (kind !== "playlist") return navigate("/watch", { v: r.id, ...resume });
+        navigate("/watch", r.v ? { list: r.id, v: r.v, index: r.index || 1, ...resume } : { list: r.id });
+      };
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
@@ -311,7 +315,8 @@
       t.textContent = r.title || r.id;
       const c = document.createElement("div");
       c.className = "c";
-      c.textContent = [r.channel, kind === "playlist" ? "Playlist" : fmtViews(r.views)].filter(Boolean).join(" • ");
+      const where = r.index ? `Reprendre : vidéo ${r.index}${r.t > 5 ? " à " + fmtDur(r.t) : ""}` : (r.t > 5 ? "Reprendre à " + fmtDur(r.t) : "");
+      c.textContent = [r.channel, kind === "playlist" ? "Playlist" : fmtViews(r.views), where].filter(Boolean).join(" • ");
       info.append(t, c);
       card.append(thumb, info);
       box.append(card);
@@ -403,13 +408,33 @@
     try { return JSON.parse(localStorage.getItem(HIST_KEY)) || { video: [], playlist: [] }; }
     catch { return { video: [], playlist: [] }; }
   };
+  const saveHistory = (h) => { try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch {} };
+  // l'entrée remonte en tête ; la position de reprise (v, index, t) déjà connue est conservée
   function addHistory(kind, r) {
     if (!r.id) return;
     const h = loadHistory();
-    const list = (h[kind] || []).filter((x) => x.id !== r.id);
-    list.unshift(r);
-    h[kind] = list.slice(0, HIST_MAX);
-    try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch {}
+    const old = (h[kind] || []).find((x) => x.id === r.id) || {};
+    const keep = { v: old.v, index: old.index, t: old.t };
+    h[kind] = [{ ...r, ...keep }, ...(h[kind] || []).filter((x) => x.id !== r.id)].slice(0, HIST_MAX);
+    saveHistory(h);
+  }
+  function updateHistory(kind, id, patch) {
+    const h = loadHistory();
+    const e = (h[kind] || []).find((x) => x.id === id);
+    if (!e) return;
+    Object.assign(e, patch);
+    saveHistory(h);
+  }
+  let lastSave = 0, progressOn = false;
+  function saveProgress(force = false) {
+    if (!progressOn || !isWatch || current < 0 || !queue[current]) return;
+    const now = Date.now();
+    if (!force && now - lastSave < 5000) return;
+    const t = Math.floor(player.currentTime || 0);
+    if (t < 1) return;
+    lastSave = now;
+    if (listId) updateHistory("playlist", listId, { v: queue[current].entry, index: current + 1, t });
+    else updateHistory("video", queue[current].entry, { t });
   }
   function showHistory() {
     const list = loadHistory()[searchKind] || [];
@@ -550,7 +575,9 @@
     const item = queue[i];
     if (!item) return;
     const seq = ++playSeq;
+    progressOn = false;
     current = i;
+    if (isWatch && listId) updateHistory("playlist", listId, { v: item.entry, index: i + 1, t: 0 });
     if (isWatch) {
       const qs = new URLSearchParams({ v: item.entry });
       if (listId) { qs.set("list", listId); qs.set("index", i + 1); }
@@ -677,7 +704,7 @@
     state.pumping = pump(state, t);
   }
 
-  function startMse(data) {
+  function startMse(data, at = 0) {
     const ms = new MediaSource();
     const state = mse = { ms, data, sb: null, ctrl: new AbortController(), pumping: Promise.resolve() };
     player.src = URL.createObjectURL(ms);
@@ -686,35 +713,48 @@
       ms.duration = data.duration;
       state.sb = ms.addSourceBuffer(data.mseType);
       state.sb.mode = "segments";
-      state.pumping = pump(state, 0);
+      if (at > 0) player.currentTime = at; // l'événement seeking relance le flux à cette position
+      else state.pumping = pump(state, 0);
     }, { once: true });
     player.play().catch(() => {});
   }
 
-  function startNative(data) {
+  const seekOnLoad = (at) => {
+    if (at > 0) player.addEventListener("loadedmetadata", () => { player.currentTime = at; }, { once: true });
+  };
+
+  function startNative(data, at = 0) {
     player.src = data.url;
+    seekOnLoad(at);
     player.play().catch(() => {});
   }
 
-  function startSplit(data) {
+  function startSplit(data, at = 0) {
     stopMse();
     split = true;
     audio.src = data.audioUrl;
     audio.volume = player.volume;
     player.muted = true;
     player.src = data.videoUrl;
+    seekOnLoad(at);
     player.play().catch(() => {});
     setStatus(`Lecture (${data.source}, split) ${data.qualityLabel || ""}`);
   }
 
+  // position de reprise demandée dans l'URL (?t=secondes), consommée par la première lecture
+  let resumeAt = parseFloat(params.get("t")) || 0;
   function startPlayback(data) {
     stopSplit();
     stopMse();
     currentData = data;
-    if (data.mode === "split") startSplit(data);
+    progressOn = true;
+    let at = resumeAt;
+    resumeAt = 0;
+    if (data.duration && at > data.duration - 10) at = 0;
+    if (data.mode === "split") startSplit(data, at);
     else if (data.mode === "merged" && data.mseType && data.duration && window.MediaSource
-             && MediaSource.isTypeSupported(data.mseType)) startMse(data);
-    else startNative(data);
+             && MediaSource.isTypeSupported(data.mseType)) startMse(data, at);
+    else startNative(data, at);
   }
 
   player.addEventListener("seeking", () => {
@@ -736,7 +776,10 @@
   });
   player.addEventListener("timeupdate", () => {
     if (split && Math.abs(audio.currentTime - player.currentTime) > 0.3) audio.currentTime = player.currentTime;
+    saveProgress();
   });
+  player.addEventListener("pause", () => saveProgress(true));
+  window.addEventListener("pagehide", () => saveProgress(true));
 
   // barre de recherche : une URL / un identifiant ouvre la page de visionnage, tout autre texte lance une recherche
   $("play").onclick = () => {
