@@ -113,7 +113,101 @@
     player.muted = false;
   }
 
+  // Mode "mse" : flux fusionné relu par segments ; un saut hors du tampon relance le flux à la position voulue
+  let mse = null;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const idle = (sb) => sb.updating ? new Promise((r) => sb.addEventListener("updateend", r, { once: true })) : Promise.resolve();
+
+  function stopMse() {
+    if (!mse) return;
+    mse.ctrl && mse.ctrl.abort();
+    mse = null;
+  }
+
+  function bufferedAround(t) {
+    for (let i = 0; i < player.buffered.length; i++) {
+      if (t >= player.buffered.start(i) - 0.05 && t < player.buffered.end(i) - 0.3) return player.buffered.end(i);
+    }
+    return -1;
+  }
+
+  async function appendChunk(state, chunk) {
+    for (;;) {
+      await idle(state.sb);
+      if (state.ctrl.signal.aborted) return;
+      try {
+        state.sb.appendBuffer(chunk);
+        await idle(state.sb);
+        return;
+      } catch (e) {
+        if (e.name !== "QuotaExceededError") throw e;
+        const cut = player.currentTime - 20;
+        if (cut > 0.5) { state.sb.remove(0, cut); await idle(state.sb); } else await sleep(500);
+      }
+    }
+  }
+
+  async function pump(state, from) {
+    const ctrl = new AbortController();
+    state.ctrl = ctrl;
+    try {
+      const res = await fetch(`${state.data.url}&start=${from}`, { signal: ctrl.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await appendChunk(state, value);
+        // on ne lit pas plus de 90 s d'avance
+        while (!ctrl.signal.aborted && state.ms.readyState === "open") {
+          const end = bufferedAround(player.currentTime);
+          if (end < 0 || end - player.currentTime < 90) break;
+          await sleep(500);
+        }
+        if (ctrl.signal.aborted) return;
+      }
+      await idle(state.sb);
+      if (!ctrl.signal.aborted && state.ms.readyState === "open") state.ms.endOfStream();
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      stopMse();
+      startNative(state.data);
+    }
+  }
+
+  async function reseek(state, t) {
+    state.ctrl.abort();
+    await state.pumping;
+    if (mse !== state) return;
+    await idle(state.sb);
+    state.sb.abort();
+    state.sb.remove(0, state.ms.duration);
+    await idle(state.sb);
+    state.sb.timestampOffset = t;
+    state.pumping = pump(state, t);
+  }
+
+  function startMse(data) {
+    const ms = new MediaSource();
+    const state = mse = { ms, data, sb: null, ctrl: new AbortController(), pumping: Promise.resolve() };
+    player.src = URL.createObjectURL(ms);
+    ms.addEventListener("sourceopen", () => {
+      if (mse !== state) return;
+      ms.duration = data.duration;
+      state.sb = ms.addSourceBuffer(data.mseType);
+      state.sb.mode = "segments";
+      state.pumping = pump(state, 0);
+    }, { once: true });
+    player.play().catch(() => {});
+  }
+
+  function startNative(data) {
+    player.src = data.url;
+    player.play().catch(() => {});
+  }
+
   function startSplit(data) {
+    stopMse();
     split = true;
     audio.src = data.audioUrl;
     audio.volume = player.volume;
@@ -125,10 +219,19 @@
 
   function startPlayback(data) {
     stopSplit();
+    stopMse();
     currentData = data;
     if (data.mode === "split") startSplit(data);
-    else { player.src = data.url; player.play().catch(() => {}); }
+    else if (data.mode === "merged" && data.mseType && data.duration && window.MediaSource
+             && MediaSource.isTypeSupported(data.mseType)) startMse(data);
+    else startNative(data);
   }
+
+  player.addEventListener("seeking", () => {
+    if (!mse || !mse.sb || split) return;
+    const t = player.currentTime;
+    if (bufferedAround(t) < 0) reseek(mse, t);
+  });
 
   player.addEventListener("play", () => split && audio.play().catch(() => {}));
   player.addEventListener("pause", () => split && audio.pause());
@@ -161,6 +264,7 @@
   player.addEventListener("error", () => {
     // fusion locale en échec : repli automatique sur deux flux synchronisés
     if (!split && currentData && currentData.mode === "merged" && currentData.videoUrl && currentData.audioUrl) {
+      if (mse) { stopMse(); startNative(currentData); return; }
       startSplit(currentData);
       return;
     }

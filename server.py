@@ -245,6 +245,8 @@ def run_fallback(page_url: str) -> dict:
     if find_ffmpeg():
         result["mode"] = "merged"
         result["url"] = register_merge(video["url"], audio["url"], headers, info.get("duration"))
+        result["duration"] = info.get("duration")
+        result["mseType"] = f'video/mp4; codecs="{video.get("vcodec")}, {audio.get("acodec")}"'
     else:
         result["mode"] = "split"
         result["url"] = video["url"]
@@ -300,7 +302,7 @@ def patch_duration(chunk: bytes, duration: float | None) -> bytes:
     return bytes(data)
 
 
-def stream_merge(handler, token: str) -> None:
+def stream_merge(handler, token: str, start: float = 0.0) -> None:
     job = MERGE_JOBS.get(token)
     ffmpeg = find_ffmpeg()
     if not job or not ffmpeg:
@@ -309,6 +311,8 @@ def stream_merge(handler, token: str) -> None:
     hdr = "".join(f"{k}: {v}\r\n" for k, v in job["headers"].items())
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
     for src in (job["video"], job["audio"]):
+        if start > 0:
+            cmd += ["-ss", f"{start:.3f}"]
         cmd += ["-headers", hdr, "-reconnect", "1", "-reconnect_streamed", "1", "-i", src]
     cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
@@ -408,7 +412,11 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/media":
-            stream_merge(self, params.get("token", ""))
+            try:
+                start = max(0.0, float(params.get("start", "0")))
+            except ValueError:
+                start = 0.0
+            stream_merge(self, params.get("token", ""), start)
             return
 
         if parsed.path in HTML_ROUTES and HTML_FILE.exists():
