@@ -23,7 +23,7 @@ jobs:
 
       - name: Construire l'exécutable
         run: >
-          pyinstaller --onefile --noconsole --name LYT-Premium
+          pyinstaller --onefile --noconsole --name LYT-Premium --icon icon.ico
           --add-data "player.html;."
           --add-data "providers.json;."
           --collect-all yt_dlp
