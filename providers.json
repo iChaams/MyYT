@@ -1,0 +1,28 @@
+{
+  "default_provider": "yt",
+  "fallback_module": "yt_dlp",
+  "providers": {
+    "yt": {
+      "hosts": ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"],
+      "watch_url": "https://www.youtube.com/watch?v={id}",
+      "player_endpoint": "https://www.youtube.com/youtubei/v1/player?key={api_key}",
+      "id_param": "v",
+      "id_patterns": [
+        "^https?://youtu\\.be/([\\w-]{6,})",
+        "^https?://[^/]+/(?:embed|shorts|live)/([\\w-]{6,})"
+      ],
+      "api_key_regex": "\"INNERTUBE_API_KEY\":\"([^\"]+)\"",
+      "visitor_regex": "\"VISITOR_DATA\":\"([^\"]+)\"",
+      "client_version_regex": "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"([^\"]+)\"",
+      "client": { "clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "fr", "gl": "FR" },
+      "visitor_header": "X-Goog-Visitor-Id",
+      "extra_headers": { "X-Goog-Api-Format-Version": "2" },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Origin": "https://www.youtube.com",
+        "Referer": "https://www.youtube.com/",
+        "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8"
+      }
+    }
+  }
+}
