@@ -75,7 +75,7 @@ def store_path(name: str) -> Path:
 def store_read(name: str):
     with STORE_LOCK:
         try:
-            return json.loads(store_path(name).read_text(encoding="utf-8"))
+            return json.loads(store_path(name).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return json.loads(json.dumps(STORE_NAMES[name]))
 
@@ -622,6 +622,127 @@ def run_catalog_cmd(target: str, extra: list) -> dict:
     return info
 
 
+# ---------------------------------------------------------------- enregistrements
+
+SAVE_JOBS: dict = {}
+SAVE_LOCK = threading.Lock()
+SAVE_FORMATS = {
+    "video": ["-f", f"bv*[height<={MAX_HEIGHT}][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*[height<={MAX_HEIGHT}]+ba/b",
+              "--merge-output-format", "mp4"],
+    "audio": ["-f", "ba[ext=m4a]/ba", "-x", "--audio-format", "m4a"],
+}
+PROGRESS_RE = re.compile(r"^@@P\s+([\d.]+)%")
+
+
+def save_public(job: dict) -> dict:
+    return {k: job.get(k) for k in ("id", "kind", "title", "status", "progress", "file", "error", "entry")}
+
+
+def start_save(params: dict) -> dict:
+    kind = params.get("kind")
+    if kind not in SAVE_FORMATS:
+        raise ResolveError(400, "Type d'enregistrement inconnu (video ou audio)")
+    raw = (params.get("url") or params.get("videoId") or "").strip()
+    if not raw:
+        raise ResolveError(400, "Paramètre url ou videoId manquant")
+    _, profile = resolve_provider(params.get("provider") or params.get("domain"), raw)
+    content_id = extract_content_id(raw, profile)
+    module = CONFIG["fallback_module"]
+    if not module:
+        raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
+    with SAVE_LOCK:
+        for job in SAVE_JOBS.values():
+            if job["entry"] == content_id and job["kind"] == kind and job["status"] == "running":
+                return save_public(job)
+        job = {"id": secrets.token_urlsafe(8), "kind": kind, "entry": content_id, "status": "running",
+               "title": params.get("title") or content_id, "progress": 0.0, "file": None, "error": None, "proc": None}
+        SAVE_JOBS[job["id"]] = job
+    out_dir = Path(CONFIG["recordings_dir"]) / kind
+    page_url = profile["watch_url"].format(id=urllib.parse.quote(content_id))
+    cmd = [*module_cmd(module), "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-simulate",
+           "--windows-filenames", "-P", str(out_dir), "-o", "%(title).150B [%(id)s].%(ext)s",
+           "--progress-template", "download:@@P %(progress._percent_str)s",
+           "--print", "after_move:@@F %(filepath)s", *SAVE_FORMATS[kind]]
+    ffmpeg = find_ffmpeg()
+    if ffmpeg:
+        cmd += ["--ffmpeg-location", ffmpeg]
+    cmd.append(page_url)
+    threading.Thread(target=run_save, args=(job, cmd, out_dir), daemon=True).start()
+    return save_public(job)
+
+
+def run_save(job: dict, cmd: list, out_dir: Path) -> None:
+    # plusieurs pistes (image puis son) : la progression globale est répartie entre elles
+    tracks = 2 if job["kind"] == "video" else 1
+    part, last, tail = 0, 0.0, []
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                errors="replace", env=os.environ.copy(), creationflags=NO_WINDOW)
+        job["proc"] = proc
+        for line in proc.stdout:
+            line = line.strip()
+            m = PROGRESS_RE.match(line)
+            if m:
+                pct = float(m.group(1))
+                if pct < last - 50:
+                    part = min(part + 1, tracks - 1)
+                last = pct
+                job["progress"] = round(min(99.0, (part * 100 + pct) / tracks), 1)
+            elif line.startswith("@@F "):
+                job["file"] = line[4:]
+            elif line:
+                tail = (tail + [line])[-20:]
+        proc.wait()
+        if job["status"] == "cancelled":
+            # fichiers intermédiaires abandonnés (pistes séparées, .part)
+            tag = f"[{job['entry']}]"
+            for _ in range(5):
+                left = [f for f in out_dir.iterdir()
+                        if tag in f.name and (f.suffix in (".part", ".ytdl") or re.search(r"\.f\d+\.\w+", f.name))]
+                for f in left:
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+                if not any(f.exists() for f in left):
+                    break
+                time.sleep(0.5)
+            return
+        if proc.returncode == 0 and job["file"]:
+            job.update(status="done", progress=100.0)
+            print(f"[enregistrement] {job['kind']} terminé : {job['file']}", flush=True)
+        else:
+            job.update(status="error", error="\n".join(tail[-6:]) or f"code {proc.returncode}")
+    except OSError as exc:
+        job.update(status="error", error=f"Lancement impossible : {exc}")
+    finally:
+        job["proc"] = None
+
+
+def cancel_save(job_id: str) -> dict:
+    job = SAVE_JOBS.get(job_id)
+    if not job:
+        raise ResolveError(404, "Enregistrement introuvable")
+    proc = job.get("proc")
+    if job["status"] == "running":
+        job["status"] = "cancelled"
+        if proc and proc.poll() is None:
+            proc.kill()
+    return save_public(job)
+
+
+def open_recordings(kind: str | None) -> None:
+    path = Path(CONFIG["recordings_dir"])
+    if kind in SAVE_FORMATS and (path / kind).is_dir():
+        path = path / kind
+    path.mkdir(parents=True, exist_ok=True)
+    if hasattr(os, "startfile"):
+        os.startfile(str(path))
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
@@ -636,6 +757,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/providers":
             self._send_json(200, {"default": CONFIG["default"], "providers": [
                 {"name": n, "hosts": p.get("hosts", [])} for n, p in CONFIG["providers"].items()]})
+            return
+
+        if parsed.path == "/api/save":
+            with SAVE_LOCK:
+                jobs = [save_public(j) for j in SAVE_JOBS.values() if not params.get("id") or j["id"] == params["id"]]
+            self._send_json(200, {"jobs": jobs, "dir": CONFIG["recordings_dir"]})
             return
 
         handlers = {"/api/stream": resolve_stream, "/api/search": search_catalog, "/api/playlist": list_playlist}
@@ -670,6 +797,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        params = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+        actions = {"/api/save": lambda: start_save(params),
+                   "/api/save/cancel": lambda: cancel_save(params.get("id", "")),
+                   "/api/recordings/open": lambda: open_recordings(params.get("kind")) or {"ok": True}}
+        if parsed.path in actions:
+            try:
+                self._send_json(200, actions[parsed.path]())
+            except ResolveError as exc:
+                self._send_json(exc.status, {"status": "error", "error": str(exc), **exc.details})
+            except Exception as exc:
+                self._send_json(500, {"status": "error", "error": f"Erreur interne : {exc}"})
+            return
         name = parsed.path.removeprefix("/api/store/") if parsed.path.startswith("/api/store/") else None
         if name not in STORE_NAMES:
             self.send_error(404, "Ressource introuvable")

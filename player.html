@@ -160,6 +160,56 @@
     .screen:fullscreen { border-radius: 0; height: 100%; }
     .toast { position: fixed; left: 24px; bottom: 24px; padding: 14px 20px; border-radius: 8px; background: #f1f1f1; color: #0f0f0f; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
     .toast.show { opacity: 1; }
+    .tbtn { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 5px; border: 0; border-radius: 50%; background: rgba(0,0,0,.8); color: #fff; display: none; place-items: center; z-index: 1; }
+    .tbtn svg { width: 22px; height: 22px; fill: currentColor; }
+    .tbtn:hover { background: #000; }
+    .gcard:hover .tbtn, .card:hover .tbtn, .pcard:hover .tbtn { display: grid; }
+    .pcard .tbtn { top: 2px; right: 2px; width: 26px; height: 26px; padding: 3px; }
+    .pcard .tbtn svg { width: 18px; height: 18px; }
+    .pcard.drag { opacity: .4; }
+    .pcard.over { box-shadow: inset 0 2px 0 var(--accent); }
+    .pcard .idx { cursor: grab; }
+    .gcard .acts { margin-left: auto; display: flex; opacity: 0; transition: opacity .15s; }
+    .gcard:hover .acts { opacity: 1; }
+    .ib { width: 36px; height: 36px; padding: 6px; border: 0; border-radius: 50%; background: none; color: var(--txt); flex: none; }
+    .ib:hover { background: var(--hover); }
+    .ib svg { width: 24px; height: 24px; fill: currentColor; display: block; }
+    .newpl .thumb { display: grid; place-items: center; background: none; border: 2px dashed var(--line); }
+    .newpl .thumb svg { width: 48px; height: 48px; fill: var(--muted); }
+    .newpl:hover .thumb { border-color: var(--muted); }
+    .modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: grid; place-items: center; }
+    .dialog { width: min(340px, 92vw); max-height: 75vh; display: flex; flex-direction: column; padding: 12px 0 8px; border-radius: 12px; background: #212121; box-shadow: 0 8px 32px rgba(0,0,0,.6); }
+    .dialog h3 { margin: 0 8px 8px 24px; font-size: 16px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .dialog p { margin: 0 24px 12px; color: var(--muted); }
+    .dialog .opts { overflow-y: auto; }
+    .dialog .opt { display: flex; align-items: center; gap: 16px; padding: 8px 24px; cursor: pointer; }
+    .dialog .opt:hover { background: var(--hover); }
+    .dialog .opt span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dialog .opt small { color: var(--muted); }
+    .dialog input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+    .dialog input.name { width: 100%; border: 0; border-bottom: 1px solid var(--line); outline: 0; background: none; color: var(--txt); font-size: 15px; padding: 6px 0; }
+    .dialog input.name:focus { border-color: var(--accent); }
+    .dialog .create { display: flex; gap: 8px; align-items: center; padding: 8px 24px; }
+    .dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px 4px; }
+    .dialog .body { padding: 0 24px; }
+    .item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 40px; padding: 0 16px; border: 0; background: none; text-align: left; }
+    .item:hover { background: rgba(255,255,255,.1); }
+    .item svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+    .dialog .item { padding: 0 24px; }
+    .btn.primary { background: var(--accent); color: #0f0f0f; }
+    .btn.primary:hover { background: #65b8ff; }
+    .btn.danger { background: #ff4e45; color: #0f0f0f; }
+    .drop { position: relative; }
+    .dropmenu { position: absolute; right: 0; top: 42px; z-index: 20; width: 320px; padding: 8px 0; border-radius: 12px; background: #282828; box-shadow: 0 4px 24px rgba(0,0,0,.5); }
+    .dropmenu hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+    .job { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: 12px;
+      background: linear-gradient(90deg, rgba(62,166,255,.18) var(--p, 0%), transparent var(--p, 0%)); }
+    .job .jn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .job .js { color: var(--muted); white-space: nowrap; }
+    .job .js.err { color: #ff6b6b; }
+    .job .js.ok { color: #6bd36b; }
+    .job .x { width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+    .job .x:hover { background: #3a3a3a; color: var(--txt); }
   </style>
 </head>
 <body>
@@ -209,6 +259,17 @@
       <div class="avatar" id="avatar"></div>
       <div><div class="name" id="channel"></div><div class="sub" id="subline"></div></div>
       <div class="actions">
+        <button id="addpl" class="btn" type="button" title="Ajouter à une playlist">
+          <svg viewBox="0 0 24 24"><path d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg>
+          Playlist
+        </button>
+        <div class="drop">
+          <button id="save" class="btn" type="button" title="Enregistrer la vidéo ou l'audio">
+            <svg viewBox="0 0 24 24"><path d="M17 18v1H6v-1h11zm-.5-6.6l-.7-.7-3.8 3.7V4h-1v10.4l-3.8-3.8-.7.7 5 5 5-4.9z"/></svg>
+            <span id="saveLbl">Enregistrer</span>
+          </button>
+          <div class="dropmenu" id="saveMenu" hidden></div>
+        </div>
         <button id="share" class="btn" type="button">
           <svg viewBox="0 0 24 24"><path d="M15 5.63L20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>
           Partager
@@ -228,7 +289,7 @@
   </aside>
 </main>
 <section id="home">
-  <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button></div>
+  <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button><button class="chip" type="button" id="kindLocal">Mes playlists</button></div>
   <div id="results" class="grid"><div class="empty">Tape une recherche pour trouver une vidéo ou une playlist.</div></div>
 </section>
 <div class="toast" id="toast"></div>
@@ -336,8 +397,11 @@
   const isWatch = location.pathname === "/watch";
   document.body.className = isWatch ? "watch" : "home";
   let listId = params.get("list") || "";
+  const localId = params.get("local") || "";
+  if (localId) listId = "local:" + localId;
 
-  let searchKind = params.get("type") === "video" ? "video" : "playlist", lastQuery = "";
+  const kind0 = params.get("type");
+  let searchKind = kind0 === "video" || kind0 === "local" ? kind0 : "playlist", lastQuery = "";
   const toItem = (r) => ({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
                            duration: r.duration, thumbnail: r.thumbnail });
 
@@ -359,11 +423,15 @@
       card.onclick = () => {
         const resume = r.t > 5 ? { t: r.t } : {};
         if (kind !== "playlist") return navigate("/watch", { v: r.id, ...resume });
-        navigate("/watch", r.v ? { list: r.id, v: r.v, index: r.index || 1, ...resume } : { list: r.id });
+        const local = String(r.id).startsWith("local:");
+        const where = r.v ? { v: r.v, index: r.index || 1, ...resume } : {};
+        navigate("/watch", local ? { local: r.id.slice(6), ...where } : { list: r.id, ...where });
       };
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
+      if (kind === "video") thumb.append(thumbBtn(IC.add, "Ajouter à une playlist", () => openPlModal([toVid(r)])));
+      else if (!String(r.id).startsWith("local:")) thumb.append(thumbBtn(IC.add, "Copier dans mes playlists", () => importRemote(r.id, r.title)));
       if (r.duration) {
         const dur = document.createElement("span");
         dur.className = "dur";
@@ -428,13 +496,38 @@
     };
     shuffle.style.opacity = ".5";
     row.append(shuffle);
+    if (data.local) {
+      row.append(iconBtn(IC.edit, "Renommer la playlist", async () => {
+        const name = await askName("Renommer la playlist", headData.title, "Renommer");
+        if (!name) return;
+        const d = loadPl(), p = d.items.find((x) => x.id === localId);
+        if (!p) return;
+        p.title = headData.title = t.textContent = document.title = name;
+        touchPl(d, p);
+        updateHistory("playlist", listId, { title: name });
+      }), iconBtn(IC.del, "Supprimer la playlist", async () => {
+        if (await deletePl(localId)) navigate("/", { type: "local" });
+      }));
+    } else {
+      row.append(iconBtn(IC.add, "Copier dans mes playlists", () => importRemote(listId, headData.title, queue.map(toVid))));
+    }
     h.append(t, c, row);
   }
 
   // page de visionnage : charge la playlist (ou la vidéo seule) puis lance la lecture
   async function openWatch() {
     const entry = params.get("v") || params.get("url") || "";
-    if (listId) {
+    if (localId) {
+      const p = findPl(localId);
+      if (!p) { setStatus("Échec : playlist introuvable (supprimée ?)", true); return; }
+      setHead({ title: p.title, channel: "Ma playlist", local: true });
+      p.videos.forEach((v) => queue.push(vidItem(v)));
+      if (!queue.length) { renderQueue(); setStatus("Playlist vide : ajoute des vidéos avec le bouton « Playlist » ou +.", true); return; }
+      addHistory("playlist", { id: listId, title: p.title, channel: "Ma playlist", thumbnail: p.videos[0].thumbnail });
+      const byIndex = parseInt(params.get("index"), 10) - 1;
+      const found = queue.findIndex((q) => q.entry === entry);
+      playAt(found >= 0 ? found : (byIndex >= 0 && byIndex < queue.length ? byIndex : 0));
+    } else if (listId) {
       setStatus("Chargement de la playlist…");
       try {
         const qs = new URLSearchParams({ list: listId });
@@ -463,6 +556,7 @@
 
   async function search(q) {
     lastQuery = q;
+    if (searchKind === "local") { searchKind = "video"; markChips(); }
     $("results").innerHTML = '<div class="empty">Recherche en cours…</div>';
     setStatus("Recherche…");
     history.replaceState(null, "", "/?" + new URLSearchParams({ q, type: searchKind }));
@@ -542,6 +636,398 @@
     if (listId) updateHistory("playlist", listId, { v: queue[current].entry, index: current + 1, t });
     else updateHistory("video", queue[current].entry, { t });
   }
+  // ---------------------------------------------------------------- playlists personnelles (data\playlists.json)
+  const SVG = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const IC = {
+    add: "M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z",
+    plus: "M20 12h-7V5h-2v7H4v2h7v7h2v-7h7z",
+    close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+    edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
+    del: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
+    folder: "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z",
+    music: "M12 3v10.55A4 4 0 1014 17V7h4V3h-6z",
+    movie: "M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z",
+    list: "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z",
+  };
+  const mkBtn = (html, onclick, cls = "btn") => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.innerHTML = html;
+    b.onclick = onclick;
+    return b;
+  };
+  const iconBtn = (d, title, onclick) => { const b = mkBtn(SVG(d), onclick, "ib"); b.title = title; return b; };
+  const thumbBtn = (d, title, onclick) => {
+    const b = mkBtn(SVG(d), (e) => { e.stopPropagation(); onclick(); }, "tbtn");
+    b.title = title;
+    return b;
+  };
+  const fmtAgo = (ts) => {
+    const s = (ts - Date.now()) / 1000;
+    if (Math.abs(s) < 60) return "à l'instant";
+    const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+    const units = [["year", 31536e3], ["month", 2592e3], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+    for (const [unit, n] of units) if (Math.abs(s) >= n) return rtf.format(Math.trunc(s / n), unit);
+  };
+
+  const loadPl = () => {
+    const d = storeGet("playlists", { items: [] });
+    if (!Array.isArray(d.items)) d.items = [];
+    return d;
+  };
+  const savePl = (d) => storeSet("playlists", d);
+  const findPl = (id) => loadPl().items.find((p) => p.id === id);
+  const touchPl = (d, p) => { p.updated = Date.now(); savePl(d); };
+  const toVid = (x) => ({ id: x.vid || x.entry || x.id, title: x.label || x.title, channel: x.channel,
+                          duration: x.duration, thumbnail: x.thumbnail });
+  const vidItem = (v) => ({ entry: v.id, vid: v.id, label: v.title || v.id, channel: v.channel,
+                            duration: v.duration, thumbnail: v.thumbnail });
+  function createPl(title, videos = [], source) {
+    const d = loadPl();
+    const p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title,
+                created: Date.now(), updated: Date.now(), videos, ...(source ? { source } : {}) };
+    d.items.unshift(p);
+    savePl(d);
+    return p;
+  }
+  async function deletePl(id) {
+    const d = loadPl(), p = d.items.find((x) => x.id === id);
+    if (!p || !await confirmBox("Supprimer la playlist ?", `« ${p.title} » et ses ${p.videos.length} vidéo(s) seront retirées de tes playlists.`, "Supprimer")) return false;
+    d.items = d.items.filter((x) => x !== p);
+    savePl(d);
+    const h = loadHistory();
+    h.playlist = (h.playlist || []).filter((x) => x.id !== "local:" + id);
+    saveHistory(h);
+    toast(`« ${p.title} » supprimée`);
+    return true;
+  }
+
+  // la file affichée reflète la playlist personnelle ouverte : chaque modification y est enregistrée
+  let dragFrom = -1;
+  function persistLocal() {
+    if (!localId) return;
+    const d = loadPl(), p = d.items.find((x) => x.id === localId);
+    if (!p) return;
+    p.videos = queue.map(toVid);
+    touchPl(d, p);
+  }
+  function syncLocalQueue() {
+    const p = isWatch && localId && findPl(localId);
+    if (!p) return;
+    const cur = queue[current] && queue[current].entry;
+    const known = new Map(queue.map((q) => [q.entry, q]));
+    queue.splice(0, queue.length, ...p.videos.map((v) => known.get(v.id) || vidItem(v)));
+    current = queue.findIndex((q) => q.entry === cur);
+    renderQueue(true);
+  }
+  function moveItem(from, to) {
+    if (from < 0 || from === to || !queue[from]) return;
+    const cur = queue[current];
+    const [m] = queue.splice(from, 1);
+    queue.splice(to, 0, m);
+    current = queue.indexOf(cur);
+    persistLocal();
+    renderQueue(true);
+  }
+
+  // fenêtres modales (sélection de playlists, nom, confirmation)
+  let modalClose = null;
+  function openModal(title, onClose) {
+    closeModal();
+    const m = document.createElement("div");
+    m.className = "modal";
+    m.id = "modal";
+    m.onmousedown = (e) => { if (e.target === m) closeModal(); };
+    const d = document.createElement("div");
+    d.className = "dialog";
+    const h = document.createElement("h3");
+    const s = document.createElement("span");
+    s.textContent = title;
+    h.append(s, iconBtn(IC.close, "Fermer", closeModal));
+    d.append(h);
+    m.append(d);
+    document.body.append(m);
+    modalClose = onClose || null;
+    return d;
+  }
+  function closeModal() {
+    const m = $("modal");
+    if (!m) return;
+    m.remove();
+    const f = modalClose;
+    modalClose = null;
+    if (f) f();
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal")) { e.preventDefault(); closeModal(); } }, true);
+
+  function askName(title, value = "", okText = "Créer") {
+    return new Promise((resolve) => {
+      const d = openModal(title, () => resolve(null));
+      const body = document.createElement("div");
+      body.className = "body";
+      const inp = document.createElement("input");
+      inp.className = "name";
+      inp.maxLength = 150;
+      inp.placeholder = "Nom de la playlist";
+      inp.value = value;
+      body.append(inp);
+      const ok = () => { const v = inp.value.trim(); if (!v) return inp.focus(); resolve(v); closeModal(); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") ok(); };
+      const foot = document.createElement("div");
+      foot.className = "foot";
+      foot.append(mkBtn("Annuler", closeModal), mkBtn(okText, ok, "btn primary"));
+      d.append(body, foot);
+      inp.focus();
+      inp.select();
+    });
+  }
+  function confirmBox(title, text, okText) {
+    return new Promise((resolve) => {
+      const d = openModal(title, () => resolve(false));
+      const p = document.createElement("p");
+      p.textContent = text;
+      const foot = document.createElement("div");
+      foot.className = "foot";
+      const ok = mkBtn(okText, () => { resolve(true); closeModal(); }, "btn danger");
+      foot.append(mkBtn("Annuler", closeModal), ok);
+      d.append(p, foot);
+      ok.focus();
+    });
+  }
+
+  // « Enregistrer dans… » : une case par playlist, modification immédiate, création à la volée
+  function openPlModal(videos) {
+    videos = videos.filter((v) => v.id);
+    if (!videos.length) return;
+    const d = openModal(videos.length > 1 ? `Enregistrer ${videos.length} vidéos dans…` : "Enregistrer dans…");
+    const opts = document.createElement("div");
+    opts.className = "opts";
+    const data = loadPl();
+    data.items.forEach((p) => {
+      const lab = document.createElement("label");
+      lab.className = "opt";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = videos.every((v) => p.videos.some((x) => x.id === v.id));
+      const name = document.createElement("span");
+      name.textContent = p.title;
+      const n = document.createElement("small");
+      n.textContent = p.videos.length;
+      cb.onchange = () => {
+        if (cb.checked) videos.forEach((v) => { if (!p.videos.some((x) => x.id === v.id)) p.videos.push({ ...v }); });
+        else { const ids = new Set(videos.map((v) => v.id)); p.videos = p.videos.filter((x) => !ids.has(x.id)); }
+        touchPl(data, p);
+        n.textContent = p.videos.length;
+        toast(cb.checked ? `Ajouté à « ${p.title} »` : `Retiré de « ${p.title} »`);
+        if (p.id === localId) syncLocalQueue();
+      };
+      lab.append(cb, name, n);
+      opts.append(lab);
+    });
+    const form = document.createElement("div");
+    form.className = "create";
+    const inp = document.createElement("input");
+    inp.className = "name";
+    inp.maxLength = 150;
+    inp.placeholder = "Nom de la nouvelle playlist";
+    const create = () => {
+      const t = inp.value.trim();
+      if (!t) return inp.focus();
+      const p = createPl(t, videos.map((v) => ({ ...v })));
+      toast(`Ajouté à « ${p.title} »`);
+      closeModal();
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") create(); };
+    form.append(inp, mkBtn("Créer", create, "btn primary"));
+    const newRow = mkBtn(SVG(IC.plus) + "<span>Nouvelle playlist</span>", () => {
+      newRow.hidden = true;
+      form.hidden = false;
+      inp.focus();
+    }, "item");
+    form.hidden = data.items.length > 0;
+    newRow.hidden = !form.hidden;
+    d.append(opts, newRow, form);
+    if (!form.hidden) inp.focus();
+  }
+
+  // copie d'une playlist du catalogue (mise à jour si elle a déjà été copiée)
+  async function importRemote(id, title, items) {
+    try {
+      if (!items) {
+        toast("Copie de la playlist…");
+        const res = await fetch("/api/playlist?" + new URLSearchParams({ list: id }));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+        title = data.title || title;
+        items = data.results.map(toVid);
+      }
+      const d = loadPl(), old = d.items.find((p) => p.source === id);
+      if (old) {
+        old.videos = items;
+        touchPl(d, old);
+        toast(`« ${old.title} » mise à jour (${items.length} vidéos)`);
+      } else {
+        const p = createPl(title || "Playlist", items, id);
+        toast(`« ${p.title} » ajoutée à mes playlists (${items.length} vidéos)`);
+      }
+      if (!isWatch && searchKind === "local") showLocal();
+    } catch (err) {
+      toast("Copie impossible : " + err.message);
+    }
+  }
+
+  function showLocal() {
+    const box = $("results");
+    box.replaceChildren();
+    const data = loadPl();
+    const add = document.createElement("div");
+    add.className = "gcard newpl";
+    add.innerHTML = `<div class="thumb">${SVG(IC.plus)}</div><div class="gi"><div class="gt"><div class="t">Nouvelle playlist</div>`
+      + `<div class="c">Ajoute ensuite des vidéos avec le bouton + des miniatures</div></div></div>`;
+    add.onclick = async () => {
+      const t = await askName("Nouvelle playlist");
+      if (t) { createPl(t); showLocal(); }
+    };
+    box.append(add);
+    const hist = loadHistory().playlist || [];
+    data.items.forEach((p) => {
+      const card = document.createElement("div");
+      card.className = "gcard";
+      card.onclick = () => {
+        if (!p.videos.length) return toast("Playlist vide : ajoute des vidéos avec le bouton +");
+        const h = hist.find((x) => x.id === "local:" + p.id);
+        const where = h && h.v ? { v: h.v, index: h.index || 1, ...(h.t > 5 ? { t: h.t } : {}) } : {};
+        navigate("/watch", { local: p.id, ...where });
+      };
+      const thumb = document.createElement("div");
+      thumb.className = "thumb";
+      const first = p.videos.find((v) => v.thumbnail);
+      if (first) thumb.style.backgroundImage = `url("${first.thumbnail}")`;
+      const b = document.createElement("div");
+      b.className = "badge";
+      b.innerHTML = SVG(IC.list);
+      b.querySelector("svg").style.cssText = "width:24px;height:24px;fill:currentColor;display:block;margin:0 auto 4px";
+      b.append(`${p.videos.length} vidéo${p.videos.length > 1 ? "s" : ""}`);
+      thumb.append(b);
+      const info = document.createElement("div");
+      info.className = "gi";
+      const gt = document.createElement("div");
+      gt.className = "gt";
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = p.title;
+      const c = document.createElement("div");
+      c.className = "c";
+      const total = p.videos.reduce((s, v) => s + (v.duration || 0), 0);
+      c.textContent = [total ? fmtDur(total) : "", p.source ? "Copiée" : "Ma playlist", "Mise à jour " + fmtAgo(p.updated || p.created)]
+        .filter(Boolean).join(" • ");
+      gt.append(t, c);
+      const acts = document.createElement("div");
+      acts.className = "acts";
+      const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+      acts.append(iconBtn(IC.edit, "Renommer", stop(async () => {
+        const name = await askName("Renommer la playlist", p.title, "Renommer");
+        if (!name) return;
+        const d = loadPl(), q = d.items.find((x) => x.id === p.id);
+        if (!q) return;
+        q.title = name;
+        touchPl(d, q);
+        updateHistory("playlist", "local:" + p.id, { title: name });
+        showLocal();
+      })), iconBtn(IC.del, "Supprimer", stop(async () => { if (await deletePl(p.id)) showLocal(); })));
+      info.append(gt, acts);
+      card.append(thumb, info);
+      box.append(card);
+    });
+    setStatus("");
+  }
+
+  // ---------------------------------------------------------------- enregistrement vidéo / audio (dossier enregistrements\)
+  const saveJobs = new Map();
+  const STATE = { running: "", done: "Terminé", error: "Échec", cancelled: "Annulé" };
+  function renderSaveMenu() {
+    const m = $("saveMenu");
+    m.replaceChildren();
+    m.append(mkBtn(SVG(IC.movie) + "<span>Vidéo (MP4)</span>", () => startSave("video"), "item"),
+             mkBtn(SVG(IC.music) + "<span>Audio seul (M4A)</span>", () => startSave("audio"), "item"));
+    const jobs = [...saveJobs.values()].slice(-6).reverse();
+    if (jobs.length) m.append(document.createElement("hr"));
+    jobs.forEach((j) => {
+      const row = document.createElement("div");
+      row.className = "job";
+      row.title = j.error || j.file || "";
+      if (j.status === "running") row.style.setProperty("--p", j.progress + "%");
+      const n = document.createElement("span");
+      n.className = "jn";
+      n.textContent = (j.kind === "audio" ? "♪ " : "▶ ") + j.title;
+      const s = document.createElement("span");
+      s.className = "js" + (j.status === "error" ? " err" : j.status === "done" ? " ok" : "");
+      s.textContent = STATE[j.status] || `${Math.floor(j.progress)} %`;
+      row.append(n, s);
+      if (j.status === "running") {
+        const x = mkBtn("✕", () => fetch("/api/save/cancel?id=" + j.id, { method: "POST" }).then(pollSave), "x");
+        x.title = "Annuler";
+        row.append(x);
+      }
+      m.append(row);
+    });
+    m.append(document.createElement("hr"), mkBtn(SVG(IC.folder) + "<span>Ouvrir le dossier des enregistrements</span>", () => {
+      fetch("/api/recordings/open", { method: "POST" }).catch(() => {});
+      m.hidden = true;
+    }, "item"));
+  }
+  function paintSave() {
+    const run = [...saveJobs.values()].filter((j) => j.status === "running");
+    $("saveLbl").textContent = run.length ? `Enregistrement… ${Math.floor(Math.min(...run.map((j) => j.progress)))} %` : "Enregistrer";
+    if (!$("saveMenu").hidden) renderSaveMenu();
+  }
+  async function pollSave() {
+    clearTimeout(pollSave.timer);
+    try {
+      const res = await fetch("/api/save");
+      const data = await res.json();
+      data.jobs.forEach((j) => {
+        const old = saveJobs.get(j.id);
+        if (old && old.status === "running" && j.status === "done")
+          toast(`${j.kind === "audio" ? "Audio" : "Vidéo"} enregistré : ${(j.file || "").split(/[\\/]/).pop()}`);
+        else if (old && old.status === "running" && j.status === "error")
+          toast(`Échec de l'enregistrement de « ${j.title} » (détail dans le menu Enregistrer)`);
+        saveJobs.set(j.id, j);
+      });
+    } catch {}
+    paintSave();
+    if ([...saveJobs.values()].some((j) => j.status === "running")) pollSave.timer = setTimeout(pollSave, 1000);
+  }
+  async function startSave(kind) {
+    $("saveMenu").hidden = true;
+    const item = queue[current];
+    if (!item) return;
+    const qs = buildQuery(item.vid || item.entry);
+    qs.set("kind", kind);
+    qs.set("title", item.label || "");
+    try {
+      const res = await fetch("/api/save?" + qs, { method: "POST" });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "HTTP " + res.status);
+      saveJobs.delete(j.id);
+      saveJobs.set(j.id, j);
+      toast(kind === "audio" ? "Enregistrement de l'audio lancé" : "Enregistrement de la vidéo lancé");
+      pollSave();
+    } catch (err) {
+      toast("Enregistrement impossible : " + err.message);
+    }
+  }
+  $("save").onclick = () => {
+    const m = $("saveMenu");
+    m.hidden = !m.hidden;
+    if (!m.hidden) renderSaveMenu();
+  };
+  document.addEventListener("click", (e) => {
+    if (!e.composedPath().some((n) => n.classList && n.classList.contains("drop"))) $("saveMenu").hidden = true;
+  });
+  $("addpl").onclick = () => { if (queue[current]) openPlModal([toVid(queue[current])]); };
+
   function showHistory() {
     const list = loadHistory()[searchKind] || [];
     renderResults(list, searchKind);
@@ -565,15 +1051,24 @@
     setStatus(`Historique : ${list.length} ${searchKind === "playlist" ? "playlist(s)" : "vidéo(s)"}`);
   }
 
+  function markChips() {
+    $("kindVideo").classList.toggle("on", searchKind === "video");
+    $("kindPlaylist").classList.toggle("on", searchKind === "playlist");
+    $("kindLocal").classList.toggle("on", searchKind === "local");
+  }
   function setKind(k) {
     searchKind = k;
-    $("kindVideo").classList.toggle("on", k === "video");
-    $("kindPlaylist").classList.toggle("on", k === "playlist");
+    markChips();
+    if (k === "local") {
+      if (!isWatch) { history.replaceState(null, "", "/?type=local"); showLocal(); }
+      return;
+    }
     if (lastQuery) search(lastQuery);
-    else if (!isWatch) showHistory();
+    else if (!isWatch) { history.replaceState(null, "", "/?type=" + k); showHistory(); }
   }
   $("kindVideo").onclick = () => setKind("video");
   $("kindPlaylist").onclick = () => setKind("playlist");
+  $("kindLocal").onclick = () => setKind("local");
   setKind(searchKind);
   lastQuery = params.get("q") || "";
   $("entry").value = lastQuery;
@@ -614,14 +1109,22 @@
     navigator.mediaSession.setActionHandler("nexttrack", goNext);
   }
 
-  function renderQueue() {
+  function renderQueue(keep = false) {
     updateNav();
+    const top = queueEl.scrollTop;
     queueEl.replaceChildren();
     if ($("lsub") && headData) $("lsub").textContent = [headData.channel, `${Math.max(current, 0) + 1} / ${queue.length}`].filter(Boolean).join(" - ");
     queue.forEach((item, i) => {
       const card = document.createElement("div");
       card.className = "pcard" + (i === current ? " current" : "");
       card.onclick = () => playAt(i);
+      // glisser-déposer pour réordonner (enregistré si la playlist est personnelle)
+      card.draggable = true;
+      card.ondragstart = (e) => { dragFrom = i; card.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; };
+      card.ondragend = () => { dragFrom = -1; card.classList.remove("drag"); };
+      card.ondragover = (e) => { if (dragFrom < 0) return; e.preventDefault(); card.classList.add("over"); };
+      card.ondragleave = () => card.classList.remove("over");
+      card.ondrop = (e) => { e.preventDefault(); card.classList.remove("over"); moveItem(dragFrom, i); };
 
       const idx = document.createElement("div");
       idx.className = "idx";
@@ -631,6 +1134,7 @@
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (item.thumbnail) thumb.style.backgroundImage = `url("${item.thumbnail}")`;
+      thumb.append(thumbBtn(IC.add, "Ajouter à une playlist", () => openPlModal([toVid(item)])));
       if (item.duration) {
         const dur = document.createElement("span");
         dur.className = "dur";
@@ -651,14 +1155,25 @@
       const rm = document.createElement("button");
       rm.className = "rm";
       rm.textContent = "✕";
-      rm.title = "Retirer";
-      rm.onclick = (e) => { e.stopPropagation(); queue.splice(i, 1); if (i < current) current--; renderQueue(); };
+      rm.title = localId ? "Retirer de la playlist" : "Retirer de la file";
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        const wasCurrent = i === current;
+        queue.splice(i, 1);
+        if (i < current) current--;
+        else if (wasCurrent) current = -1;
+        persistLocal();
+        renderQueue(true);
+        // la vidéo en cours retirée : la suivante prend le relais
+        if (wasCurrent && queue[i]) playAt(i);
+      };
 
       card.append(idx, thumb, info, rm);
       queueEl.append(card);
     });
     const cur = queueEl.querySelector(".current");
-    if (cur) queueEl.scrollTop = cur.offsetTop - (queueEl.clientHeight - cur.offsetHeight) / 2;
+    if (keep) queueEl.scrollTop = top;
+    else if (cur) queueEl.scrollTop = cur.offsetTop - (queueEl.clientHeight - cur.offsetHeight) / 2;
   }
 
   // vidéo seule : les vidéos déjà lancées sont proposées dans la colonne de droite
@@ -675,6 +1190,7 @@
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
+      thumb.append(thumbBtn(IC.add, "Ajouter à une playlist", () => openPlModal([toVid(r)])));
       if (r.duration) {
         const dur = document.createElement("span");
         dur.className = "dur";
@@ -731,7 +1247,8 @@
     if (isWatch && listId) updateHistory("playlist", listId, { v: item.entry, index: i + 1, t: 0 });
     if (isWatch) {
       const qs = new URLSearchParams({ v: item.entry });
-      if (listId) { qs.set("list", listId); qs.set("index", i + 1); }
+      if (localId) { qs.set("local", localId); qs.set("index", i + 1); }
+      else if (listId) { qs.set("list", listId); qs.set("index", i + 1); }
       if (params.get("provider")) qs.set("provider", params.get("provider"));
       history.replaceState(null, "", "/watch?" + qs);
     }
@@ -756,9 +1273,11 @@
       Object.assign(item, {
         label: data.title || item.entry, source: data.source, channel: data.channel, views: data.views,
         description: data.description, duration: data.duration, thumbnail: data.thumbnail, uploadDate: data.uploadDate,
+        vid: data.id || item.vid,
       });
       renderQueue();
       showMeta(item);
+      persistLocal();
       if (!listId) addHistory("video", { id: item.entry, title: item.label, channel: item.channel,
                                          views: item.views, duration: item.duration, thumbnail: item.thumbnail });
       startPlayback(data);
@@ -1108,7 +1627,7 @@
 
   document.addEventListener("keydown", (e) => {
     const tag = e.target.tagName;
-    if (!isWatch || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!isWatch || e.ctrlKey || e.metaKey || e.altKey || $("modal")) return;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) && e.target.type !== "range") return;
     if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
     const key = e.key;
@@ -1131,7 +1650,7 @@
   });
 
   // le profil actif et le repli sont réglés dans settings.ini (à côté de l'exécutable)
-  if (isWatch) openWatch();
+  if (isWatch) { openWatch(); pollSave(); }
   else if (lastQuery) search(lastQuery);
   if (!isWatch) setStatus("");
 </script>
