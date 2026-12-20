@@ -1,0 +1,46 @@
+{
+  "default": "provider_a",
+  "providers": {
+    "provider_a": {
+      "hosts": ["www.provider-a.example", "provider-a.example", "short.provider-a.example"],
+      "watch_url": "https://www.provider-a.example/watch?v={id}",
+      "player_endpoint": "https://www.provider-a.example/api/v1/player?key={api_key}",
+      "id_param": "v",
+      "id_patterns": [
+        "^https?://short\\.provider-a\\.example/([\\w-]{6,})",
+        "^https?://[^/]+/embed/([\\w-]{6,})"
+      ],
+      "api_key_regex": "\"API_KEY\":\"([^\"]+)\"",
+      "visitor_regex": "\"VISITOR\":\"([^\"]+)\"",
+      "client_version_regex": "\"CLIENT_VERSION\":\"([^\"]+)\"",
+      "client": { "clientName": "WEB", "clientVersion": "1.0.0", "hl": "fr", "gl": "FR" },
+      "visitor_header": "X-Visitor-Id",
+      "extra_headers": { "X-Api-Format-Version": "2" },
+      "headers": {
+        "User-Agent": "Mozilla/5.0",
+        "Origin": "https://www.provider-a.example",
+        "Referer": "https://www.provider-a.example/",
+        "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8"
+      }
+    },
+    "provider_b": {
+      "hosts": ["www.provider-b.example", "provider-b.example"],
+      "watch_url": "https://www.provider-b.example/watch?v={id}",
+      "player_endpoint": "https://www.provider-b.example/api/v1/player?key={api_key}",
+      "id_param": "v",
+      "id_patterns": [],
+      "api_key_regex": "\"API_KEY\":\"([^\"]+)\"",
+      "visitor_regex": "\"VISITOR\":\"([^\"]+)\"",
+      "client_version_regex": "\"CLIENT_VERSION\":\"([^\"]+)\"",
+      "client": { "clientName": "WEB", "clientVersion": "1.0.0", "hl": "fr", "gl": "FR" },
+      "visitor_header": "X-Visitor-Id",
+      "extra_headers": {},
+      "headers": {
+        "User-Agent": "Mozilla/5.0",
+        "Origin": "https://www.provider-b.example",
+        "Referer": "https://www.provider-b.example/",
+        "Accept-Language": "fr-FR,fr;q=0.9"
+      }
+    }
+  }
+}
