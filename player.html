@@ -36,7 +36,7 @@
     .avatar { width: 40px; height: 40px; border-radius: 50%; background: #3d3d3d; display: grid; place-items: center; font-weight: 700; flex: none; }
     .owner .name { font-weight: 500; font-size: 16px; }
     .owner .sub { color: var(--muted); font-size: 12px; }
-    .desc { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--chip); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: hidden; cursor: pointer; }
+    .desc { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--chip); white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
     .desc.open { max-height: none; }
     .desc b { display: block; margin-bottom: 4px; }
     .desc:hover { background: #3a3a3a; }
@@ -56,16 +56,55 @@
     .rm { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: none; }
     .card:hover .rm { display: block; }
     .rm:hover { background: #3a3a3a; color: var(--txt); }
-    .btn { height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--chip); font-weight: 500; }
+    .btn { height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--chip); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .btn:hover { background: #3a3a3a; }
+    .btn svg { width: 20px; height: 20px; fill: currentColor; }
+    .icon { width: 24px; height: 24px; fill: currentColor; display: block; }
+    html { color-scheme: dark; }
+    ::-webkit-scrollbar { width: 12px; height: 12px; }
+    ::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 6px; border: 3px solid var(--bg); }
+    .logo { display: flex; align-items: center; gap: 4px; cursor: pointer; color: inherit; text-decoration: none; }
+    .logo svg { width: 30px; height: 21px; }
+    .go svg { width: 20px; height: 20px; }
+    .search .go { display: grid; place-items: center; }
+    .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
+    .chip { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 500; font-size: 14px; }
+    .chip:hover { background: #3a3a3a; }
+    .chip.on { background: var(--txt); color: #0f0f0f; }
+    .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .switch { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
+    .switch i { position: relative; width: 36px; height: 14px; border-radius: 7px; background: #717171; transition: background .15s; }
+    .switch i::after { content: ""; position: absolute; top: -3px; left: 0; width: 20px; height: 20px; border-radius: 50%; background: #f1f1f1; transition: transform .15s; }
+    .switch input { display: none; }
+    .switch input:checked + i { background: #3ea6ff55; }
+    .switch input:checked + i::after { transform: translateX(16px); background: var(--accent); }
+    .desc .more { display: block; margin-top: 4px; font-weight: 500; }
+    .desc:not(.open) { position: relative; }
+    .desc .body { max-height: 40px; overflow: hidden; }
+    .desc.open .body { max-height: none; }
+    .card .now { position: absolute; left: 0; right: 0; top: 0; padding: 2px 4px; background: rgba(0,0,0,.7); font-size: 11px; font-weight: 500; }
+    body.wide main { grid-template-columns: 1fr; max-width: 1280px; }
+    body.wide .screen { aspect-ratio: auto; height: min(78vh, 720px); border-radius: 0; }
+    .toast { position: fixed; left: 24px; bottom: 24px; padding: 14px 20px; border-radius: 8px; background: #f1f1f1; color: #0f0f0f; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
 <header>
-  <div class="brand"><button class="burger" type="button" aria-label="Menu">☰</button><span>Lecteur</span></div>
+  <div class="brand">
+    <button class="burger" id="burger" type="button" aria-label="Mode cinéma" title="Mode cinéma">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M21 6H3V5h18v1zm0 5H3v1h18v-1zm0 6H3v1h18v-1z"/></svg>
+    </button>
+    <a class="logo" href="/" aria-label="Accueil">
+      <svg viewBox="0 0 30 21"><rect width="30" height="21" rx="6" fill="#f00"/><path d="M12 6l8 4.5-8 4.5z" fill="#fff"/></svg>
+      <span>Lecteur</span>
+    </a>
+  </div>
   <div class="search">
     <div class="field"><input id="entry" type="text" placeholder="Rechercher ou coller une URL" autocomplete="off" /></div>
-    <button id="play" class="go" type="button" title="Lire">🔍</button>
+    <button id="play" class="go" type="button" title="Lire" aria-label="Lire">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.87 20.17l-5.59-5.59A6.96 6.96 0 0018 9c0-3.87-3.13-7-7-7S4 5.13 4 9s3.13 7 7 7c1.61 0 3.09-.55 4.27-1.46l5.59 5.59.71-.71zM5 9c0-3.31 2.69-6 6-6s6 2.69 6 6-2.69 6-6 6-6-2.69-6-6z"/></svg>
+    </button>
   </div>
   <div class="tools">
     <select id="provider" title="Domaine cible"><option value="">Auto</option></select>
@@ -79,18 +118,29 @@
     <h1 id="title">Colle une URL ou un identifiant pour commencer</h1>
     <div class="owner" id="owner" hidden>
       <div class="avatar" id="avatar"></div>
-      <div><div class="name" id="channel"></div><div class="sub" id="views"></div></div>
-      <button id="enqueue" class="btn" type="button" style="margin-left:auto">Ajouter à la file</button>
+      <div><div class="name" id="channel"></div><div class="sub" id="subline"></div></div>
+      <div class="actions">
+        <button id="share" class="btn" type="button">
+          <svg viewBox="0 0 24 24"><path d="M15 5.63L20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>
+          Partager
+        </button>
+        <button id="enqueue" class="btn" type="button">
+          <svg viewBox="0 0 24 24"><path d="M3 6h12v1H3V6zm0 5h12v1H3v-1zm0 5h8v1H3v-1zm13 0v-3h1v3h3v1h-3v3h-1v-3h-3v-1h3z"/></svg>
+          Enregistrer
+        </button>
+        <label class="switch" title="Lire automatiquement la suite"><input id="autoplay" type="checkbox" checked /><i></i>Lecture auto</label>
+      </div>
     </div>
     <div class="desc" id="desc" hidden></div>
     <div id="status">Prêt.</div>
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
-    <h2>À suivre</h2>
+    <div class="chips"><button class="chip on" type="button">Tout</button><button class="chip" type="button" id="chipQueue">File d'attente</button></div>
     <div id="queue"><div class="empty">La file est vide.</div></div>
   </aside>
 </main>
+<div class="toast" id="toast"></div>
 
 <script>
   const $ = (id) => document.getElementById(id);
@@ -110,7 +160,35 @@
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
     return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
   };
-  const fmtViews = (n) => n == null ? "" : new Intl.NumberFormat("fr-FR").format(n) + " vues";
+  const fmtViews = (n) => n == null ? "" : new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 }).format(n) + " de vues";
+  const fmtViewsFull = (n) => n == null ? "" : new Intl.NumberFormat("fr-FR").format(n) + " vues";
+
+  function parseDate(s) {
+    return s && /^\d{8}$/.test(s) ? new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6))) : null;
+  }
+
+  function fmtAge(s) {
+    const d = parseDate(s);
+    if (!d) return "";
+    const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+    const days = Math.round((d - Date.now()) / 864e5);
+    const units = [["year", 365], ["month", 30], ["week", 7], ["day", 1]];
+    for (const [unit, n] of units) if (Math.abs(days) >= n) return rtf.format(Math.trunc(days / n), unit);
+    return rtf.format(0, "day");
+  }
+
+  function fmtUploadDate(s) {
+    const d = parseDate(s);
+    return d ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+  }
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove("show"), 2200);
+  }
 
   function showMeta(item) {
     $("title").textContent = item.label;
@@ -118,23 +196,37 @@
     $("owner").hidden = false;
     $("channel").textContent = item.channel || "";
     $("avatar").textContent = (item.channel || "?").trim().charAt(0).toUpperCase();
-    $("views").textContent = fmtViews(item.views);
+    $("subline").textContent = [fmtViews(item.views), fmtAge(item.uploadDate)].filter(Boolean).join(" • ");
     const d = $("desc");
     d.hidden = !item.description;
     d.classList.remove("open");
     d.replaceChildren();
     if (item.description) {
       const head = document.createElement("b");
-      head.textContent = [fmtViews(item.views), fmtUploadDate(item.uploadDate)].filter(Boolean).join("  ");
-      d.append(head, item.description);
+      head.textContent = [fmtViewsFull(item.views), fmtUploadDate(item.uploadDate)].filter(Boolean).join("  ");
+      const body = document.createElement("div");
+      body.className = "body";
+      body.textContent = item.description;
+      const more = document.createElement("span");
+      more.className = "more";
+      more.textContent = "…plus";
+      d.append(head, body, more);
     }
   }
 
-  function fmtUploadDate(s) {
-    return s && /^\d{8}$/.test(s) ? `${s.slice(6)}/${s.slice(4, 6)}/${s.slice(0, 4)}` : "";
-  }
-
-  $("desc").onclick = () => $("desc").classList.toggle("open");
+  $("desc").onclick = () => {
+    const d = $("desc");
+    d.classList.toggle("open");
+    d.querySelector(".more").textContent = d.classList.contains("open") ? "Afficher moins" : "…plus";
+  };
+  $("burger").onclick = () => document.body.classList.toggle("wide");
+  $("share").onclick = async () => {
+    const item = queue[current];
+    if (!item) return;
+    await navigator.clipboard.writeText(item.entry).catch(() => {});
+    toast("Lien copié dans le presse-papiers");
+  };
+  $("chipQueue").onclick = () => queueEl.scrollIntoView({ behavior: "smooth" });
 
   function renderQueue() {
     queueEl.replaceChildren();
@@ -167,8 +259,15 @@
       t.textContent = item.label;
       const c = document.createElement("div");
       c.className = "c";
-      c.textContent = [item.channel, fmtViews(item.views)].filter(Boolean).join(" • ");
+      c.textContent = [item.channel, [fmtViews(item.views), fmtAge(item.uploadDate)].filter(Boolean).join(" • ")].filter(Boolean).join("\n");
+      c.style.whiteSpace = "pre-line";
       info.append(t, c);
+      if (i === current) {
+        const now = document.createElement("div");
+        now.className = "now";
+        now.textContent = "EN COURS DE LECTURE";
+        thumb.append(now);
+      }
 
       const rm = document.createElement("button");
       rm.className = "rm";
@@ -374,7 +473,7 @@
   $("enqueue").onclick = () => { const i = enqueue(); if (i === 0 && current < 0) playAt(0); };
   $("play").onclick = () => { const i = enqueue(); if (i >= 0) playAt(i); };
   $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
-  player.addEventListener("ended", () => { if (current + 1 < queue.length) playAt(current + 1); });
+  player.addEventListener("ended", () => { if ($("autoplay").checked && current + 1 < queue.length) playAt(current + 1); });
   player.addEventListener("error", () => {
     // flux direct illisible dans le navigateur : on relance via le résolveur de repli
     if (currentData && currentData.source === "direct" && !currentData.retried && current >= 0) {
