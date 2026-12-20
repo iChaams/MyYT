@@ -629,7 +629,7 @@ SAVE_LOCK = threading.Lock()
 SAVE_FORMATS = {
     "video": ["-f", f"bv*[height<={MAX_HEIGHT}][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*[height<={MAX_HEIGHT}]+ba/b",
               "--merge-output-format", "mp4"],
-    "audio": ["-f", "ba[ext=m4a]/ba", "-x", "--audio-format", "m4a"],
+    "audio": ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata"],
 }
 PROGRESS_RE = re.compile(r"^@@P\s+([\d.]+)%")
 

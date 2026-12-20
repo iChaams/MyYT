@@ -950,7 +950,7 @@
     const m = $("saveMenu");
     m.replaceChildren();
     m.append(mkBtn(SVG(IC.movie) + "<span>Vidéo (MP4)</span>", () => startSave("video"), "item"),
-             mkBtn(SVG(IC.music) + "<span>Audio seul (M4A)</span>", () => startSave("audio"), "item"));
+             mkBtn(SVG(IC.music) + "<span>Audio seul (MP3)</span>", () => startSave("audio"), "item"));
     const jobs = [...saveJobs.values()].slice(-6).reverse();
     if (jobs.length) m.append(document.createElement("hr"));
     jobs.forEach((j) => {
