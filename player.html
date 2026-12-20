@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lecteur local</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; }
+    .bar { display: flex; gap: .5rem; margin-bottom: .75rem; flex-wrap: wrap; align-items: center; }
+    input, select, button { padding: .5rem; font-size: 1rem; }
+    #entry { flex: 1; min-width: 240px; }
+    button { cursor: pointer; }
+    video { width: 100%; max-height: 65vh; background: #000; border-radius: 8px; }
+    #status { margin: .75rem 0; font-size: .9rem; }
+    #status.err { color: #b00020; }
+    pre { background: #f4f4f4; padding: .5rem; overflow: auto; max-height: 220px; }
+    #queue li { margin: .25rem 0; }
+    #queue li.current a { font-weight: bold; }
+    .badge { font-size: .75rem; padding: 0 .4rem; border-radius: 4px; background: #ddd; margin-left: .4rem; }
+  </style>
+</head>
+<body>
+<div class="bar">
+  <select id="provider" title="Domaine cible"><option value="">Détection automatique</option></select>
+  <input id="entry" type="text" placeholder="URL de la page de consultation ou identifiant" />
+  <label><input id="fallback" type="checkbox" checked /> repli</label>
+  <button id="play" type="button">Lire</button>
+  <button id="enqueue" type="button">Ajouter à la file</button>
+</div>
+
+<video id="player" controls autoplay playsinline></video>
+<div id="status">Prêt.</div>
+<pre id="details" hidden></pre>
+
+<h3>File de lecture</h3>
+<ol id="queue"></ol>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const player = $("player"), statusEl = $("status"), details = $("details"), queueEl = $("queue");
+  const queue = [];
+  let current = -1;
+
+  function setStatus(text, isError, info) {
+    statusEl.textContent = text;
+    statusEl.className = isError ? "err" : "";
+    details.hidden = !info;
+    details.textContent = info ? JSON.stringify(info, null, 2) : "";
+  }
+
+  function renderQueue() {
+    queueEl.replaceChildren();
+    queue.forEach((item, i) => {
+      const li = document.createElement("li");
+      if (i === current) li.className = "current";
+      const open = document.createElement("a");
+      open.href = "#";
+      open.textContent = item.label;
+      open.onclick = (e) => { e.preventDefault(); playAt(i); };
+      const rm = document.createElement("button");
+      rm.textContent = "✕";
+      rm.onclick = () => { queue.splice(i, 1); if (i < current) current--; renderQueue(); };
+      li.append(open, " ", rm);
+      if (item.source) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = item.source;
+        li.append(badge);
+      }
+      queueEl.append(li);
+    });
+  }
+
+  function buildQuery(entry) {
+    const qs = new URLSearchParams();
+    qs.set(/^https?:\/\//i.test(entry) ? "url" : "videoId", entry);
+    if ($("provider").value) qs.set("provider", $("provider").value);
+    qs.set("fallback", $("fallback").checked ? "1" : "0");
+    return qs;
+  }
+
+  async function playAt(i) {
+    const item = queue[i];
+    if (!item) return;
+    current = i;
+    renderQueue();
+    setStatus("Résolution du flux…");
+    try {
+      const res = await fetch("/api/stream?" + buildQuery(item.entry));
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
+        return;
+      }
+      item.label = data.title || item.entry;
+      item.source = data.source;
+      renderQueue();
+      player.src = data.url;
+      await player.play().catch(() => {});
+      setStatus(`Lecture (${data.source}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
+    } catch (err) {
+      setStatus(`Échec : ${err.message}`, true);
+    }
+  }
+
+  function enqueue() {
+    const entry = $("entry").value.trim();
+    if (!entry) return -1;
+    queue.push({ entry, label: entry });
+    $("entry").value = "";
+    renderQueue();
+    return queue.length - 1;
+  }
+
+  $("enqueue").onclick = () => { const i = enqueue(); if (i === 0 && current < 0) playAt(0); };
+  $("play").onclick = () => { const i = enqueue(); if (i >= 0) playAt(i); };
+  $("entry").addEventListener("keydown", (e) => { if (e.key === "Enter") $("play").click(); });
+  player.addEventListener("ended", () => { if (current + 1 < queue.length) playAt(current + 1); });
+  player.addEventListener("error", () => {
+    setStatus(`Erreur média (code ${player.error ? player.error.code : "?"}) : flux expiré, refusé ou format non supporté.`, true);
+  });
+
+  fetch("/api/providers").then((r) => r.json()).then((d) => {
+    for (const p of d.providers) {
+      const o = document.createElement("option");
+      o.value = p.name;
+      o.textContent = p.name + (p.name === d.default ? " (défaut)" : "");
+      $("provider").append(o);
+    }
+  }).catch(() => setStatus("Impossible de charger les profils.", true));
+</script>
+</body>
+</html>
