@@ -489,13 +489,38 @@
     }
   }
 
-  // historique local (navigateur) des vidéos et playlists lancées
+  // données persistantes stockées par le serveur (dossier data\ à côté de l'exécutable)
+  const storeCache = {};
+  function storeGet(name, def) {
+    if (!(name in storeCache)) {
+      try {
+        const x = new XMLHttpRequest();
+        x.open("GET", "/api/store/" + name, false);
+        x.send();
+        storeCache[name] = x.status === 200 ? JSON.parse(x.responseText) : def;
+      } catch { storeCache[name] = def; }
+    }
+    return storeCache[name];
+  }
+  function storeSet(name, data) {
+    storeCache[name] = data;
+    fetch("/api/store/" + name, { method: "POST", body: JSON.stringify(data), keepalive: true }).catch(() => {});
+  }
+
+  // historique des vidéos et playlists lancées
   const HIST_KEY = "history.v1", HIST_MAX = 100;
   const loadHistory = () => {
-    try { return JSON.parse(localStorage.getItem(HIST_KEY)) || { video: [], playlist: [] }; }
-    catch { return { video: [], playlist: [] }; }
+    const h = storeGet("history", { video: [], playlist: [] });
+    // reprise de l'ancien historique du navigateur, une seule fois
+    if (!h.video.length && !h.playlist.length) {
+      try {
+        const old = JSON.parse(localStorage.getItem(HIST_KEY));
+        if (old && (old.video || old.playlist)) { storeSet("history", { video: [], playlist: [], ...old }); localStorage.removeItem(HIST_KEY); }
+      } catch {}
+    }
+    return storeCache.history;
   };
-  const saveHistory = (h) => { try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch {} };
+  const saveHistory = (h) => storeSet("history", h);
   // l'entrée remonte en tête ; la position de reprise (v, index, t) déjà connue est conservée
   function addHistory(kind, r) {
     if (!r.id) return;
@@ -539,7 +564,7 @@
     b.onclick = () => {
       const h = loadHistory();
       h[searchKind] = [];
-      localStorage.setItem(HIST_KEY, JSON.stringify(h));
+      saveHistory(h);
       showHistory();
     };
     $("results").prepend(b);
@@ -1049,7 +1074,8 @@
     userMuted = v === 0;
     player.volume = v;
     applyMute();
-    try { localStorage.setItem("volume", String(v)); } catch {}
+    clearTimeout(setVolume.t);
+    setVolume.t = setTimeout(() => storeSet("prefs", { ...storeGet("prefs", {}), volume: v }), 400);
   }
   $("vol").oninput = (e) => setVolume(parseFloat(e.target.value));
   $("mute").onclick = () => {
@@ -1058,7 +1084,7 @@
     applyMute();
   };
   player.addEventListener("volumechange", paintVolume);
-  const savedVolume = parseFloat(localStorage.getItem("volume"));
+  const savedVolume = storeGet("prefs", {}).volume;
   if (savedVolume >= 0 && savedVolume <= 1) { player.volume = savedVolume; userMuted = savedVolume === 0; }
   paintVolume();
 

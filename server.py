@@ -60,7 +60,33 @@ MAX_HEIGHT = 1080
 MERGE_JOBS: dict = {}
 MERGE_LOCK = threading.Lock()
 
-CONFIG = {"providers": {}, "default": None, "fallback_module": None, "fallback_timeout": 60, "ffmpeg_path": None}
+CONFIG = {"providers": {}, "default": None, "fallback_module": None, "fallback_timeout": 60, "ffmpeg_path": None,
+          "data_dir": None}
+
+# données utilisateur persistantes (dossier data\ à côté de l'exécutable) : nom -> valeur par défaut
+STORE_NAMES = {"history": {"video": [], "playlist": []}, "prefs": {}, "playlists": {"items": []}}
+STORE_LOCK = threading.Lock()
+
+
+def store_path(name: str) -> Path:
+    return Path(CONFIG["data_dir"]) / f"{name}.json"
+
+
+def store_read(name: str):
+    with STORE_LOCK:
+        try:
+            return json.loads(store_path(name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return json.loads(json.dumps(STORE_NAMES[name]))
+
+
+def store_write(name: str, data) -> None:
+    with STORE_LOCK:
+        path = store_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
 
 
 class ResolveError(Exception):
@@ -603,6 +629,10 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         params = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
 
+        if parsed.path.startswith("/api/store/") and parsed.path.removeprefix("/api/store/") in STORE_NAMES:
+            self._send_json(200, store_read(parsed.path.removeprefix("/api/store/")))
+            return
+
         if parsed.path == "/api/providers":
             self._send_json(200, {"default": CONFIG["default"], "providers": [
                 {"name": n, "hosts": p.get("hosts", [])} for n, p in CONFIG["providers"].items()]})
@@ -637,6 +667,25 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self.send_error(404, "Ressource introuvable")
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        name = parsed.path.removeprefix("/api/store/") if parsed.path.startswith("/api/store/") else None
+        if name not in STORE_NAMES:
+            self.send_error(404, "Ressource introuvable")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(400, {"status": "error", "error": "JSON invalide"})
+            return
+        try:
+            store_write(name, data)
+        except OSError as exc:
+            self._send_json(500, {"status": "error", "error": f"Écriture impossible : {exc}"})
+            return
+        self._send_json(200, {"ok": True})
 
     def _send_json(self, code: int, obj: dict):
         body = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
@@ -678,6 +727,7 @@ def main() -> None:
     ap.add_argument("--ffmpeg-path", default=pick("FFMPEG_PATH", "ffmpeg_path"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
     ap.add_argument("--host", default=pick("HOST", "host", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8765" if FROZEN else "8000")))
+    ap.add_argument("--data-dir", default=pick("DATA_DIR", "data_dir"), help="dossier des données (historique, playlists…)")
     ap.add_argument("--window", action="store_true", default=FROZEN,
                     help="ouvre l'interface dans une fenêtre dédiée (actif dans l'exécutable)")
     args = ap.parse_args()
@@ -697,6 +747,8 @@ def main() -> None:
         CONFIG["default"] = found[0]
     CONFIG["fallback_module"] = args.fallback_module or CONFIG["fallback_module"]
     CONFIG["ffmpeg_path"] = args.ffmpeg_path
+    data_dir = Path(args.data_dir) if args.data_dir else APP_DIR / "data"
+    CONFIG["data_dir"] = str(data_dir if data_dir.is_absolute() else APP_DIR / data_dir)
 
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
