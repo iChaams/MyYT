@@ -357,6 +357,8 @@
         if (!res.ok) { setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data); return; }
         setHead(data);
         data.results.forEach((r) => queue.push(toItem(r)));
+        addHistory("playlist", { id: listId, title: data.title, channel: data.channel,
+                                 thumbnail: data.thumbnail || (data.results[0] && data.results[0].thumbnail) });
         const byIndex = parseInt(params.get("index"), 10) - 1;
         const found = queue.findIndex((q) => q.entry === entry);
         const i = found >= 0 ? found : (byIndex >= 0 && byIndex < queue.length ? byIndex : 0);
@@ -395,11 +397,49 @@
     }
   }
 
+  // historique local (navigateur) des vidéos et playlists lancées
+  const HIST_KEY = "history.v1", HIST_MAX = 100;
+  const loadHistory = () => {
+    try { return JSON.parse(localStorage.getItem(HIST_KEY)) || { video: [], playlist: [] }; }
+    catch { return { video: [], playlist: [] }; }
+  };
+  function addHistory(kind, r) {
+    if (!r.id) return;
+    const h = loadHistory();
+    const list = (h[kind] || []).filter((x) => x.id !== r.id);
+    list.unshift(r);
+    h[kind] = list.slice(0, HIST_MAX);
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch {}
+  }
+  function showHistory() {
+    const list = loadHistory()[searchKind] || [];
+    renderResults(list, searchKind);
+    if (!list.length) {
+      $("results").innerHTML = `<div class="empty">Historique vide : lance une ${searchKind === "playlist" ? "playlist" : "vidéo"} pour la retrouver ici.</div>`;
+      setStatus("");
+      return;
+    }
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = "Effacer l'historique";
+    b.style.gridColumn = "1 / -1";
+    b.style.justifySelf = "start";
+    b.onclick = () => {
+      const h = loadHistory();
+      h[searchKind] = [];
+      localStorage.setItem(HIST_KEY, JSON.stringify(h));
+      showHistory();
+    };
+    $("results").prepend(b);
+    setStatus(`Historique : ${list.length} ${searchKind === "playlist" ? "playlist(s)" : "vidéo(s)"}`);
+  }
+
   function setKind(k) {
     searchKind = k;
     $("kindVideo").classList.toggle("on", k === "video");
     $("kindPlaylist").classList.toggle("on", k === "playlist");
     if (lastQuery) search(lastQuery);
+    else if (!isWatch) showHistory();
   }
   $("kindVideo").onclick = () => setKind("video");
   $("kindPlaylist").onclick = () => setKind("playlist");
@@ -541,6 +581,8 @@
       });
       renderQueue();
       showMeta(item);
+      if (!listId) addHistory("video", { id: item.entry, title: item.label, channel: item.channel,
+                                         views: item.views, duration: item.duration, thumbnail: item.thumbnail });
       startPlayback(data);
       setStatus(`Lecture (${data.source}${data.mode ? ", " + data.mode : ""}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
       prefetch(i + 1);
