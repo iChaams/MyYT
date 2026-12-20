@@ -20,6 +20,10 @@ BASE_DIR = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parent
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else BASE_DIR
 HTML_FILE = BASE_DIR / "player.html"
 HTML_ROUTES = ("/", "/index.html", "/player.html", "/watch")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pas de console pour les sous-processus (Windows)
+
+if sys.stdout is None:  # exécutable sans console
+    sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
 def module_cmd(module: str) -> list:
@@ -268,7 +272,7 @@ def run_fallback(page_url: str, extra_args: tuple | list = (), _retry: int = 2) 
            *extra_args, page_url]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
+                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"], creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise ResolveError(504, "Délai dépassé pour le résolveur de repli")
     except OSError as exc:
@@ -405,7 +409,7 @@ def stream_merge(handler, token: str, start: float = 0.0) -> None:
             cmd += ["-headers", hdr_of(), "-reconnect", "1", "-reconnect_streamed", "1", "-i", src]
         cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
-        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
 
     proc = launch()
     try:
@@ -578,7 +582,7 @@ def run_catalog_cmd(target: str, extra: list) -> dict:
     cmd = [*module_cmd(module), "--flat-playlist", "--dump-single-json", "--no-warnings", *extra, target]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
+                              env=os.environ.copy(), timeout=CONFIG["fallback_timeout"], creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise ResolveError(504, "Délai dépassé pour la recherche")
     except OSError as exc:
@@ -674,8 +678,8 @@ def main() -> None:
     ap.add_argument("--ffmpeg-path", default=pick("FFMPEG_PATH", "ffmpeg_path"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
     ap.add_argument("--host", default=pick("HOST", "host", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8765" if FROZEN else "8000")))
-    ap.add_argument("--open-browser", action="store_true", default=FROZEN,
-                    help="ouvre la page dans le navigateur par défaut (actif dans l'exécutable)")
+    ap.add_argument("--window", action="store_true", default=FROZEN,
+                    help="ouvre l'interface dans une fenêtre dédiée (actif dans l'exécutable)")
     args = ap.parse_args()
 
     cfg_path = Path(args.config) if args.config else next(
@@ -703,9 +707,19 @@ def main() -> None:
     port = server.server_address[1]
     url = f"http://{args.host}:{port}/"
     print(f"Serveur actif sur {url} (provider par défaut : {CONFIG['default']})")
-    if args.open_browser:
-        import webbrowser
-        threading.Timer(0.8, webbrowser.open, args=(url,)).start()
+    if args.window:
+        # fenêtre dédiée : sa fermeture arrête le serveur
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            import webview
+            webview.create_window("LYT-Premium", url, width=1280, height=800, min_size=(800, 500))
+            webview.start()
+        except Exception as exc:
+            print(f"Fenêtre indisponible ({exc}), ouverture dans le navigateur.")
+            import webbrowser
+            webbrowser.open(url)
+            threading.Event().wait()
+        os._exit(0)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

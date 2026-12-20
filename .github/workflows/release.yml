@@ -23,11 +23,12 @@ jobs:
 
       - name: Construire l'exécutable
         run: >
-          pyinstaller --onefile --name LYT-Premium
+          pyinstaller --onefile --noconsole --name LYT-Premium
           --add-data "player.html;."
           --add-data "providers.json;."
           --collect-all yt_dlp
           --collect-all imageio_ffmpeg
+          --collect-all webview
           server.py
 
       - name: Vérifier le démarrage
