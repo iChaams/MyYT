@@ -61,7 +61,7 @@ MERGE_JOBS: dict = {}
 MERGE_LOCK = threading.Lock()
 
 CONFIG = {"providers": {}, "default": None, "fallback_module": None, "fallback_timeout": 60, "ffmpeg_path": None,
-          "data_dir": None}
+          "data_dir": None, "use_fallback": True}
 
 # données utilisateur persistantes (dossier data\ à côté de l'exécutable) : nom -> valeur par défaut
 STORE_NAMES = {"history": {"video": [], "playlist": []}, "prefs": {}, "playlists": {"items": []}}
@@ -483,7 +483,7 @@ def resolve_stream(params: dict) -> tuple[int, dict]:
     raw_input = (params.get("url") or params.get("videoId") or "").strip()
     if not raw_input:
         raise ResolveError(400, "Paramètre url ou videoId manquant")
-    use_fallback = params.get("fallback", "1") != "0"
+    use_fallback = params.get("fallback", "1" if CONFIG["use_fallback"] else "0") != "0"
     raw_mode = params.get("raw") == "1"
 
     provider_name, profile = resolve_provider(params.get("provider") or params.get("domain"), raw_input)
@@ -727,6 +727,7 @@ def main() -> None:
     ap.add_argument("--ffmpeg-path", default=pick("FFMPEG_PATH", "ffmpeg_path"), help="binaire ffmpeg local (sinon imageio_ffmpeg)")
     ap.add_argument("--host", default=pick("HOST", "host", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(pick("PORT", "port", "8765" if FROZEN else "8000")))
+    ap.add_argument("--fallback", default=pick("FALLBACK", "fallback", "1"), help="repli local activé (1) ou non (0)")
     ap.add_argument("--data-dir", default=pick("DATA_DIR", "data_dir"), help="dossier des données (historique, playlists…)")
     ap.add_argument("--window", action="store_true", default=FROZEN,
                     help="ouvre l'interface dans une fenêtre dédiée (actif dans l'exécutable)")
@@ -747,6 +748,7 @@ def main() -> None:
         CONFIG["default"] = found[0]
     CONFIG["fallback_module"] = args.fallback_module or CONFIG["fallback_module"]
     CONFIG["ffmpeg_path"] = args.ffmpeg_path
+    CONFIG["use_fallback"] = str(args.fallback).strip().lower() not in ("0", "false", "non", "no", "off")
     data_dir = Path(args.data_dir) if args.data_dir else APP_DIR / "data"
     CONFIG["data_dir"] = str(data_dir if data_dir.is_absolute() else APP_DIR / data_dir)
 

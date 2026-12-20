@@ -179,10 +179,7 @@
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.87 20.17l-5.59-5.59A6.96 6.96 0 0018 9c0-3.87-3.13-7-7-7S4 5.13 4 9s3.13 7 7 7c1.61 0 3.09-.55 4.27-1.46l5.59 5.59.71-.71zM5 9c0-3.31 2.69-6 6-6s6 2.69 6 6-2.69 6-6 6-6-2.69-6-6z"/></svg>
     </button>
   </div>
-  <div class="tools">
-    <select id="provider" title="Domaine cible"><option value="">Auto</option></select>
-    <label class="chk"><input id="fallback" type="checkbox" checked /> repli</label>
-  </div>
+  <div class="tools"></div>
 </header>
 
 <main>
@@ -346,7 +343,6 @@
 
   function navigate(path, extra = {}) {
     const qs = new URLSearchParams(extra);
-    if ($("provider").value) qs.set("provider", $("provider").value);
     location.href = path + "?" + qs;
   }
 
@@ -442,7 +438,6 @@
       setStatus("Chargement de la playlist…");
       try {
         const qs = new URLSearchParams({ list: listId });
-        if ($("provider").value) qs.set("provider", $("provider").value);
         const res = await fetch("/api/playlist?" + qs);
         const data = await res.json();
         if (!res.ok) { setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data); return; }
@@ -473,7 +468,6 @@
     history.replaceState(null, "", "/?" + new URLSearchParams({ q, type: searchKind }));
     try {
       const qs = new URLSearchParams({ q, type: searchKind });
-      if ($("provider").value) qs.set("provider", $("provider").value);
       const res = await fetch("/api/search?" + qs);
       const data = await res.json();
       if (!res.ok) {
@@ -704,9 +698,7 @@
   function buildQuery(entry, skipDirect) {
     const qs = new URLSearchParams();
     qs.set(/^https?:\/\//i.test(entry) ? "url" : "videoId", entry);
-    if ($("provider").value) qs.set("provider", $("provider").value);
-    qs.set("fallback", $("fallback").checked ? "1" : "0");
-    if (skipDirect) { qs.set("direct", "0"); qs.set("fallback", "1"); }
+    if (skipDirect) qs.set("direct", "0");
     return qs;
   }
 
@@ -1138,17 +1130,9 @@
     e.preventDefault();
   });
 
-  fetch("/api/providers").then((r) => r.json()).then((d) => {
-    for (const p of d.providers) {
-      const o = document.createElement("option");
-      o.value = p.name;
-      o.textContent = p.name + (p.name === d.default ? " (défaut)" : "");
-      $("provider").append(o);
-    }
-    $("provider").value = params.get("provider") || "";
-    if (isWatch) openWatch();
-    else if (lastQuery) search(lastQuery);
-  }).catch(() => setStatus("Impossible de charger les profils.", true));
+  // le profil actif et le repli sont réglés dans settings.ini (à côté de l'exécutable)
+  if (isWatch) openWatch();
+  else if (lastQuery) search(lastQuery);
   if (!isWatch) setStatus("");
 </script>
 </body>
