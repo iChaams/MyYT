@@ -635,7 +635,38 @@ PROGRESS_RE = re.compile(r"^@@P\s+([\d.]+)%")
 
 
 def save_public(job: dict) -> dict:
-    return {k: job.get(k) for k in ("id", "kind", "title", "status", "progress", "file", "error", "entry")}
+    return {k: job.get(k) for k in ("id", "kind", "title", "status", "progress", "file", "error", "entry",
+                                    "total", "done", "failed")}
+
+
+def safe_name(text: str) -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text or "").strip(" .")
+    return name[:100] or "playlist"
+
+
+def launch_save(kind: str, profile: dict, ids: list, title: str, entry: str, out_dir: Path) -> dict:
+    module = CONFIG["fallback_module"]
+    if not module:
+        raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
+    with SAVE_LOCK:
+        for job in SAVE_JOBS.values():
+            if job["entry"] == entry and job["kind"] == kind and job["status"] == "running":
+                return save_public(job)
+        job = {"id": secrets.token_urlsafe(8), "kind": kind, "entry": entry, "status": "running", "title": title,
+               "progress": 0.0, "file": None, "error": None, "proc": None, "total": len(ids), "done": 0, "failed": 0}
+        SAVE_JOBS[job["id"]] = job
+    cmd = [*module_cmd(module), "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-simulate",
+           "--windows-filenames", "-P", str(out_dir), "-o", "%(title).150B [%(id)s].%(ext)s",
+           "--progress-template", "download:@@P %(progress._percent_str)s",
+           "--print", "after_move:@@F %(filepath)s", *SAVE_FORMATS[kind]]
+    if len(ids) > 1:
+        cmd.append("--ignore-errors")  # un titre indisponible n'interrompt pas la liste
+    ffmpeg = find_ffmpeg()
+    if ffmpeg:
+        cmd += ["--ffmpeg-location", ffmpeg]
+    cmd += [profile["watch_url"].format(id=urllib.parse.quote(i)) for i in ids]
+    threading.Thread(target=run_save, args=(job, cmd, out_dir, ids), daemon=True).start()
+    return save_public(job)
 
 
 def start_save(params: dict) -> dict:
@@ -647,33 +678,27 @@ def start_save(params: dict) -> dict:
         raise ResolveError(400, "Paramètre url ou videoId manquant")
     _, profile = resolve_provider(params.get("provider") or params.get("domain"), raw)
     content_id = extract_content_id(raw, profile)
-    module = CONFIG["fallback_module"]
-    if not module:
-        raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
-    with SAVE_LOCK:
-        for job in SAVE_JOBS.values():
-            if job["entry"] == content_id and job["kind"] == kind and job["status"] == "running":
-                return save_public(job)
-        job = {"id": secrets.token_urlsafe(8), "kind": kind, "entry": content_id, "status": "running",
-               "title": params.get("title") or content_id, "progress": 0.0, "file": None, "error": None, "proc": None}
-        SAVE_JOBS[job["id"]] = job
-    out_dir = Path(CONFIG["recordings_dir"]) / kind
-    page_url = profile["watch_url"].format(id=urllib.parse.quote(content_id))
-    cmd = [*module_cmd(module), "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-simulate",
-           "--windows-filenames", "-P", str(out_dir), "-o", "%(title).150B [%(id)s].%(ext)s",
-           "--progress-template", "download:@@P %(progress._percent_str)s",
-           "--print", "after_move:@@F %(filepath)s", *SAVE_FORMATS[kind]]
-    ffmpeg = find_ffmpeg()
-    if ffmpeg:
-        cmd += ["--ffmpeg-location", ffmpeg]
-    cmd.append(page_url)
-    threading.Thread(target=run_save, args=(job, cmd, out_dir), daemon=True).start()
-    return save_public(job)
+    return launch_save(kind, profile, [content_id], params.get("title") or content_id, content_id,
+                       Path(CONFIG["recordings_dir"]) / kind)
 
 
-def run_save(job: dict, cmd: list, out_dir: Path) -> None:
-    # plusieurs pistes (image puis son) : la progression globale est répartie entre elles
+def start_save_list(body: dict) -> dict:
+    """Playlist entière : un fichier audio par titre, dans audio\\<nom de la playlist>."""
+    raw_ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise ResolveError(400, "Liste de titres vide")
+    _, profile = resolve_provider(body.get("provider"), None)
+    ids = list(dict.fromkeys(extract_content_id(str(i), profile) for i in raw_ids))
+    title = str(body.get("title") or "Playlist")
+    folder = safe_name(title)
+    return launch_save("audio", profile, ids, title, "list:" + folder,
+                       Path(CONFIG["recordings_dir"]) / "audio" / folder)
+
+
+def run_save(job: dict, cmd: list, out_dir: Path, ids: list) -> None:
+    # plusieurs pistes (image puis son) par titre et plusieurs titres : la progression est répartie
     tracks = 2 if job["kind"] == "video" else 1
+    total = max(1, len(ids))
     part, last, tail = 0, 0.0, []
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -688,18 +713,26 @@ def run_save(job: dict, cmd: list, out_dir: Path) -> None:
                 if pct < last - 50:
                     part = min(part + 1, tracks - 1)
                 last = pct
-                job["progress"] = round(min(99.0, (part * 100 + pct) / tracks), 1)
+                item = (part * 100 + pct) / tracks
+                job["progress"] = round(min(99.0, (job["done"] + job["failed"]) * 100 / total + item / total), 1)
             elif line.startswith("@@F "):
                 job["file"] = line[4:]
+                job["done"] += 1
+                part, last = 0, 0.0
             elif line:
+                line = re.sub(r"^(ERROR|WARNING): \[[\w:]+\] ", r"\1: ", line)
+                if line.startswith("ERROR:"):
+                    job["failed"] += 1
+                    part, last = 0, 0.0
                 tail = (tail + [line])[-20:]
         proc.wait()
         if job["status"] == "cancelled":
-            # fichiers intermédiaires abandonnés (pistes séparées, .part)
-            tag = f"[{job['entry']}]"
+            # fichiers intermédiaires abandonnés (pistes séparées, .part, son avant conversion)
+            tags = [f"[{i}]" for i in ids]
+            temp = (".part", ".ytdl", ".webm", ".m4a", ".opus", ".temp") if job["kind"] == "audio" else (".part", ".ytdl")
             for _ in range(5):
-                left = [f for f in out_dir.iterdir()
-                        if tag in f.name and (f.suffix in (".part", ".ytdl") or re.search(r"\.f\d+\.\w+", f.name))]
+                left = [f for f in out_dir.iterdir() if any(t in f.name for t in tags)
+                        and (f.suffix in temp or re.search(r"\.f\d+\.\w+", f.name))]
                 for f in left:
                     try:
                         f.unlink()
@@ -709,7 +742,12 @@ def run_save(job: dict, cmd: list, out_dir: Path) -> None:
                     break
                 time.sleep(0.5)
             return
-        if proc.returncode == 0 and job["file"]:
+        if job["done"] and (proc.returncode == 0 or total > 1):
+            if total > 1:
+                job["file"] = str(out_dir)
+            if job["failed"]:
+                errors = "\n".join(l for l in tail if l.startswith("ERROR:"))
+                job["error"] = f"{job['failed']} titre(s) indisponible(s)\n{errors[-1500:]}"
             job.update(status="done", progress=100.0)
             print(f"[enregistrement] {job['kind']} terminé : {job['file']}", flush=True)
         else:
@@ -732,10 +770,17 @@ def cancel_save(job_id: str) -> dict:
     return save_public(job)
 
 
-def open_recordings(kind: str | None) -> None:
-    path = Path(CONFIG["recordings_dir"])
-    if kind in SAVE_FORMATS and (path / kind).is_dir():
-        path = path / kind
+def open_recordings(kind: str | None, job_id: str | None = None) -> None:
+    root = Path(CONFIG["recordings_dir"])
+    path = root
+    job = SAVE_JOBS.get(job_id or "")
+    if job and job.get("file"):
+        target = Path(job["file"])
+        target = target if target.is_dir() else target.parent
+        if target.is_dir() and target.resolve().is_relative_to(root.resolve()):
+            path = target
+    elif kind in SAVE_FORMATS and (root / kind).is_dir():
+        path = root / kind
     path.mkdir(parents=True, exist_ok=True)
     if hasattr(os, "startfile"):
         os.startfile(str(path))
@@ -799,8 +844,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         params = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
         actions = {"/api/save": lambda: start_save(params),
+                   "/api/save/playlist": lambda: start_save_list(self._read_json()),
                    "/api/save/cancel": lambda: cancel_save(params.get("id", "")),
-                   "/api/recordings/open": lambda: open_recordings(params.get("kind")) or {"ok": True}}
+                   "/api/recordings/open": lambda: open_recordings(params.get("kind"), params.get("id")) or {"ok": True}}
         if parsed.path in actions:
             try:
                 self._send_json(200, actions[parsed.path]())
@@ -825,6 +871,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(500, {"status": "error", "error": f"Écriture impossible : {exc}"})
             return
         self._send_json(200, {"ok": True})
+
+    def _read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise ResolveError(400, "JSON invalide")
 
     def _send_json(self, code: int, obj: dict):
         body = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")

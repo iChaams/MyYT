@@ -951,6 +951,8 @@
     m.replaceChildren();
     m.append(mkBtn(SVG(IC.movie) + "<span>Vidéo (MP4)</span>", () => startSave("video"), "item"),
              mkBtn(SVG(IC.music) + "<span>Audio seul (MP3)</span>", () => startSave("audio"), "item"));
+    if (listId && queue.length > 1)
+      m.append(mkBtn(SVG(IC.list) + `<span>Playlist entière en MP3 (${queue.length} titres)</span>`, startSaveList, "item"));
     const jobs = [...saveJobs.values()].slice(-6).reverse();
     if (jobs.length) m.append(document.createElement("hr"));
     jobs.forEach((j) => {
@@ -960,11 +962,16 @@
       if (j.status === "running") row.style.setProperty("--p", j.progress + "%");
       const n = document.createElement("span");
       n.className = "jn";
-      n.textContent = (j.kind === "audio" ? "♪ " : "▶ ") + j.title;
+      n.textContent = (j.total > 1 ? "☰ " : j.kind === "audio" ? "♪ " : "▶ ") + j.title;
       const s = document.createElement("span");
       s.className = "js" + (j.status === "error" ? " err" : j.status === "done" ? " ok" : "");
-      s.textContent = STATE[j.status] || `${Math.floor(j.progress)} %`;
+      const count = j.total > 1 ? ` · ${j.done}/${j.total}${j.failed ? ` (${j.failed} échec${j.failed > 1 ? "s" : ""})` : ""}` : "";
+      s.textContent = (STATE[j.status] || `${Math.floor(j.progress)} %`) + count;
       row.append(n, s);
+      if (j.status === "done") {
+        row.style.cursor = "pointer";
+        row.onclick = () => { fetch("/api/recordings/open?id=" + j.id, { method: "POST" }).catch(() => {}); m.hidden = true; };
+      }
       if (j.status === "running") {
         const x = mkBtn("✕", () => fetch("/api/save/cancel?id=" + j.id, { method: "POST" }).then(pollSave), "x");
         x.title = "Annuler";
@@ -989,7 +996,9 @@
       const data = await res.json();
       data.jobs.forEach((j) => {
         const old = saveJobs.get(j.id);
-        if (old && old.status === "running" && j.status === "done")
+        if (old && old.status === "running" && j.status === "done" && j.total > 1)
+          toast(`Playlist « ${j.title} » enregistrée : ${j.done} MP3${j.failed ? `, ${j.failed} titre(s) indisponible(s)` : ""}`);
+        else if (old && old.status === "running" && j.status === "done")
           toast(`${j.kind === "audio" ? "Audio" : "Vidéo"} enregistré : ${(j.file || "").split(/[\\/]/).pop()}`);
         else if (old && old.status === "running" && j.status === "error")
           toast(`Échec de l'enregistrement de « ${j.title} » (détail dans le menu Enregistrer)`);
@@ -1013,6 +1022,22 @@
       saveJobs.delete(j.id);
       saveJobs.set(j.id, j);
       toast(kind === "audio" ? "Enregistrement de l'audio lancé" : "Enregistrement de la vidéo lancé");
+      pollSave();
+    } catch (err) {
+      toast("Enregistrement impossible : " + err.message);
+    }
+  }
+  async function startSaveList() {
+    $("saveMenu").hidden = true;
+    const ids = queue.map((q) => q.vid || q.entry);
+    try {
+      const res = await fetch("/api/save/playlist", { method: "POST",
+        body: JSON.stringify({ title: (headData && headData.title) || "Playlist", ids }) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "HTTP " + res.status);
+      saveJobs.delete(j.id);
+      saveJobs.set(j.id, j);
+      toast(`Enregistrement de ${j.total} titres en MP3 lancé`);
       pollSave();
     } catch (err) {
       toast("Enregistrement impossible : " + err.message);
