@@ -145,6 +145,11 @@
     .search .go { display: grid; place-items: center; }
     .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
     body.home .burger { visibility: hidden; }
+    .libbar { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+    .libbar .chip { display: inline-flex; align-items: center; gap: 6px; }
+    .libbar .chip svg { width: 18px; height: 18px; fill: currentColor; }
+    .libthumb { display: grid; place-items: center; background-size: contain !important; background-repeat: no-repeat !important; background-color: #181818 !important; }
+    .libthumb > svg { width: 48px; height: 48px; fill: var(--muted); }
     .chip { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 500; font-size: 14px; }
     .chip:hover { background: #3a3a3a; }
     .chip.on { background: var(--txt); color: #0f0f0f; }
@@ -243,6 +248,7 @@
   <button type="button" data-k="video"><svg viewBox="0 0 24 24"><path d="M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/></svg>Vidéos</button>
   <button type="button" data-k="playlist"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg>Playlists</button>
   <button type="button" data-k="local"><svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM12 5.5v9l6-4.5z"/></svg>Mes playlists</button>
+  <button type="button" data-k="library"><svg viewBox="0 0 24 24"><path d="M17 18v1H6v-1h11zm-.5-6.6l-.7-.7-3.8 3.7V4h-1v10.4l-3.8-3.8-.7.7 5 5 5-4.9z"/></svg>Téléchargements</button>
 </nav>
 
 <main>
@@ -298,7 +304,7 @@
   </aside>
 </main>
 <section id="home">
-  <div class="chips"><button class="chip" type="button" data-k="video">Vidéos</button><button class="chip" type="button" data-k="playlist">Playlists</button><button class="chip" type="button" data-k="local">Mes playlists</button></div>
+  <div class="chips"><button class="chip" type="button" data-k="video">Vidéos</button><button class="chip" type="button" data-k="playlist">Playlists</button><button class="chip" type="button" data-k="local">Mes playlists</button><button class="chip" type="button" data-k="library">Téléchargements</button></div>
   <div id="results" class="grid"><div class="empty">Tape une recherche pour trouver une vidéo ou une playlist.</div></div>
 </section>
 <div class="toast" id="toast"></div>
@@ -406,9 +412,11 @@
   let listId = params.get("list") || "";
   const localId = params.get("local") || "";
   if (localId) listId = "local:" + localId;
+  const libKind = params.get("lib") === "video" ? "video" : "audio";
+  const isLib = isWatch && params.has("lib");
 
   const kind0 = params.get("type");
-  let searchKind = kind0 === "video" || kind0 === "local" ? kind0 : "playlist", lastQuery = "";
+  let searchKind = isLib ? "library" : ["video", "local", "library"].includes(kind0) ? kind0 : "playlist", lastQuery = "";
   const toItem = (r) => ({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
                            duration: r.duration, thumbnail: r.thumbnail });
 
@@ -515,7 +523,7 @@
       }), iconBtn(IC.del, "Supprimer la playlist", async () => {
         if (await deletePl(localId)) navigate("/", { type: "local" });
       }));
-    } else {
+    } else if (!data.lib) {
       row.append(iconBtn(IC.add, "Copier dans mes playlists", () => importRemote(listId, headData.title, queue.map(toVid))));
     }
     h.append(t, c, row);
@@ -524,7 +532,23 @@
   // page de visionnage : charge la playlist (ou la vidéo seule) puis lance la lecture
   async function openWatch() {
     const entry = params.get("v") || params.get("url") || "";
-    if (localId) {
+    if (isLib) {
+      $("addpl").hidden = true;
+      document.querySelector(".drop").hidden = true;
+      try {
+        const res = await fetch("/api/library?" + new URLSearchParams({ kind: libKind }));
+        const data = await res.json();
+        if (!res.ok) { setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data); return; }
+        const path = params.get("path") || "";
+        const dir = params.has("dir") ? params.get("dir") : (data.items.find((r) => r.path === path) || {}).folder || "";
+        data.items.filter((r) => r.folder === dir).forEach((r) => queue.push(libItem(libKind, r)));
+        if (!queue.length) { setStatus("Fichier introuvable : il a peut-être été déplacé ou supprimé.", true); return; }
+        setHead({ title: dir || (libKind === "audio" ? "Audio" : "Vidéos"), channel: "Téléchargements", lib: true });
+        playAt(Math.max(0, queue.findIndex((q) => q.path === path)));
+      } catch (err) {
+        setStatus(`Échec : ${err.message}`, true);
+      }
+    } else if (localId) {
       const p = findPl(localId);
       if (!p) { setStatus("Échec : playlist introuvable (supprimée ?)", true); return; }
       setHead({ title: p.title, channel: "Ma playlist", local: true });
@@ -563,7 +587,7 @@
 
   async function search(q) {
     lastQuery = q;
-    if (searchKind === "local") { searchKind = "video"; markChips(); }
+    if (searchKind === "local" || searchKind === "library") { searchKind = "video"; markChips(); }
     $("results").innerHTML = '<div class="empty">Recherche en cours…</div>';
     setStatus("Recherche…");
     history.replaceState(null, "", "/?" + new URLSearchParams({ q, type: searchKind }));
@@ -884,6 +908,93 @@
     }
   }
 
+  // ---------------------------------------------------------------- bibliothèque locale (enregistrements)
+  const libUrl = (what, kind, path) => `/api/library/${what}?` + new URLSearchParams({ kind, path });
+  const libItem = (kind, r) => ({ entry: "lib:" + r.path, path: r.path, label: r.title, duration: r.duration,
+                                  channel: [r.artist, r.album].filter(Boolean).join(" • "),
+                                  thumbnail: r.cover ? libUrl("cover", kind, r.path) : "", file: libUrl("file", kind, r.path) });
+  function libCard(kind, title, sub, cover, onclick, badge, onDelete) {
+    const card = document.createElement("div");
+    card.className = "gcard";
+    card.onclick = onclick;
+    const thumb = document.createElement("div");
+    thumb.className = "thumb libthumb";
+    if (cover) thumb.style.backgroundImage = `url("${cover}")`;
+    else thumb.innerHTML = SVG(kind === "audio" ? IC.music : IC.movie);
+    if (badge) {
+      const b = document.createElement("div");
+      b.className = "badge";
+      b.innerHTML = SVG(IC.list);
+      b.querySelector("svg").style.cssText = "width:24px;height:24px;fill:currentColor;display:block;margin:0 auto 4px";
+      b.append(badge);
+      thumb.append(b);
+    }
+    if (onDelete) thumb.append(thumbBtn(IC.del, "Supprimer le fichier", onDelete));
+    const info = document.createElement("div");
+    info.className = "gi";
+    info.innerHTML = '<div class="gt"><div class="t"></div><div class="c"></div></div>';
+    info.querySelector(".t").textContent = title;
+    info.querySelector(".c").textContent = sub;
+    card.append(thumb, info);
+    return card;
+  }
+  async function showLibrary() {
+    const kind = params.get("lib") === "video" ? "video" : "audio";
+    const box = $("results");
+    const bar = document.createElement("div");
+    bar.className = "libbar";
+    [["audio", "Audio", IC.music], ["video", "Vidéo", IC.movie]].forEach(([k, label, icon]) => {
+      bar.append(mkBtn(SVG(icon) + label, () => {
+        params.set("lib", k);
+        history.replaceState(null, "", "/?type=library&lib=" + k);
+        showLibrary();
+      }, "chip" + (k === kind ? " on" : "")));
+    });
+    bar.append(mkBtn(SVG(IC.folder) + "Ouvrir le dossier",
+                     () => fetch("/api/recordings/open?kind=" + kind, { method: "POST" }).catch(() => {}), "chip"));
+    box.replaceChildren(bar);
+    const seq = showLibrary.seq = (showLibrary.seq || 0) + 1;
+    let data;
+    try {
+      const res = await fetch("/api/library?" + new URLSearchParams({ kind }));
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+    } catch (err) {
+      box.insertAdjacentHTML("beforeend", '<div class="empty" style="color:#ff6b6b"></div>');
+      box.lastChild.textContent = "Échec : " + err.message;
+      return;
+    }
+    // réponse périmée (autre rubrique ou autre type choisi entre-temps)
+    if (seq !== showLibrary.seq || searchKind !== "library") return;
+    if (!data.items.length) {
+      box.insertAdjacentHTML("beforeend", `<div class="empty">Aucun${kind === "audio" ? " audio" : "e vidéo"} enregistré${kind === "audio" ? "" : "e"} : utilise le bouton « Enregistrer » pendant la lecture.</div>`);
+      return;
+    }
+    const folders = new Map();
+    data.items.filter((r) => r.folder).forEach((r) => {
+      if (!folders.has(r.folder)) folders.set(r.folder, []);
+      folders.get(r.folder).push(r);
+    });
+    folders.forEach((list, name) => {
+      const first = list.find((r) => r.cover);
+      const total = list.reduce((s, r) => s + (r.duration || 0), 0);
+      box.append(libCard(kind, name, ["Playlist", fmtDur(total)].filter(Boolean).join(" • "),
+                         first && libUrl("cover", kind, first.path),
+                         () => navigate("/watch", { lib: kind, dir: name }), `${list.length} titre${list.length > 1 ? "s" : ""}`));
+    });
+    data.items.filter((r) => !r.folder).forEach((r) => {
+      const sub = [r.artist, fmtDur(r.duration), fmtAgo(r.mtime * 1000)].filter(Boolean).join(" • ");
+      box.append(libCard(kind, r.title, sub, r.cover && libUrl("cover", kind, r.path),
+                         () => navigate("/watch", { lib: kind, path: r.path }), null, async () => {
+        if (!await confirmBox("Supprimer le fichier ?", `« ${r.title} » sera supprimé du disque.`, "Supprimer")) return;
+        const res = await fetch("/api/library/delete?" + new URLSearchParams({ kind, path: r.path }), { method: "POST" });
+        const j = await res.json().catch(() => ({}));
+        toast(res.ok ? `« ${r.title} » supprimé` : "Suppression impossible : " + (j.error || res.status));
+        showLibrary();
+      }));
+    });
+  }
+
   function showLocal() {
     const box = $("results");
     box.replaceChildren();
@@ -1096,6 +1207,11 @@
       history.replaceState(null, "", "/?type=local"); showLocal();
       return;
     }
+    if (k === "library") {
+      history.replaceState(null, "", "/?type=library" + (params.get("lib") ? "&lib=" + params.get("lib") : ""));
+      showLibrary();
+      return;
+    }
     if (lastQuery) search(lastQuery);
     else { history.replaceState(null, "", "/?type=" + k); showHistory(); }
   }
@@ -1165,7 +1281,7 @@
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (item.thumbnail) thumb.style.backgroundImage = `url("${item.thumbnail}")`;
-      thumb.append(thumbBtn(IC.add, "Ajouter à une playlist", () => openPlModal([toVid(item)])));
+      if (!item.file) thumb.append(thumbBtn(IC.add, "Ajouter à une playlist", () => openPlModal([toVid(item)])));
       if (item.duration) {
         const dur = document.createElement("span");
         dur.className = "dur";
@@ -1260,7 +1376,7 @@
 
   function prefetch(i) {
     const item = queue[i];
-    if (!item || prefetched.has(item.entry)) return;
+    if (!item || item.file || prefetched.has(item.entry)) return;
     if (prefetched.size >= 3) prefetched.delete(prefetched.keys().next().value);
     const p = requestStream(item, false);
     prefetched.set(item.entry, p);
@@ -1281,7 +1397,7 @@
       if (localId) { qs.set("local", localId); qs.set("index", i + 1); }
       else if (listId) { qs.set("list", listId); qs.set("index", i + 1); }
       if (params.get("provider")) qs.set("provider", params.get("provider"));
-      history.replaceState(null, "", "/watch?" + qs);
+      history.replaceState(null, "", "/watch?" + (item.file ? new URLSearchParams({ lib: libKind, path: item.path }) : qs));
     }
     // retour visuel immédiat : l'ancienne lecture s'arrête et les infos connues s'affichent
     stopSplit();
@@ -1290,6 +1406,17 @@
     player.poster = item.thumbnail || "";
     showMeta(item);
     renderQueue();
+    if (item.file) {
+      // fichier enregistré : lu directement depuis le disque, sans résolution
+      currentData = { source: "local" };
+      setStatus("");
+      player.src = item.file;
+      seekOnLoad(resumeAt);
+      resumeAt = 0;
+      player.play().catch(() => {});
+      updateNav();
+      return;
+    }
     setStatus("Résolution du flux…");
     try {
       const cached = !skipDirect && prefetched.get(item.entry);

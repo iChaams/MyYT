@@ -629,7 +629,7 @@ SAVE_JOBS: dict = {}
 SAVE_LOCK = threading.Lock()
 SAVE_FORMATS = {
     "video": ["-f", f"bv*[height<={MAX_HEIGHT}][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*[height<={MAX_HEIGHT}]+ba/b",
-              "--merge-output-format", "mp4"],
+              "--merge-output-format", "mp4", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"],
     # MP3 CBR 256 kb/s à 44,1 kHz : le format le mieux lu par les autoradios et systèmes embarqués ;
     # la vignette est récupérée à côté puis intégrée par tag_audio
     "audio": ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "256K",
@@ -890,7 +890,7 @@ def run_save(job: dict, cmd: list | None, out_dir: Path, ids: list, playlist: li
             # fichiers intermédiaires abandonnés (pistes séparées, .part, son avant conversion, vignettes)
             tags = [f"[{i}]" for i in ids]
             temp = ((".part", ".ytdl", ".webm", ".m4a", ".opus", ".temp", *COVER_EXTS) if job["kind"] == "audio"
-                    else (".part", ".ytdl"))
+                    else (".part", ".ytdl", *COVER_EXTS))
             for _ in range(5):
                 left = [f for f in out_dir.iterdir() if any(t in f.name for t in tags)
                         and (f.suffix in temp or re.search(r"\.f\d+\.\w+", f.name))]
@@ -953,6 +953,145 @@ def open_recordings(kind: str | None, job_id: str | None = None) -> None:
         subprocess.Popen(["xdg-open", str(path)])
 
 
+# ---------------------------------------------------------------- bibliothèque locale (fichiers enregistrés)
+
+LIBRARY_EXTS = {"audio": {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg",
+                          ".flac": "audio/flac", ".wav": "audio/wav"},
+                "video": {".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
+                          ".mov": "video/quicktime"}}
+ID_TAG_RE = re.compile(r"\s*\[[\w-]{6,}\]$")
+
+
+def library_root(kind: str | None) -> Path:
+    if kind not in LIBRARY_EXTS:
+        raise ResolveError(400, "Type de bibliothèque inconnu (audio ou video)")
+    return Path(CONFIG["recordings_dir"]) / kind
+
+
+def library_path(kind: str | None, rel: str | None) -> Path:
+    """Chemin d'un fichier de la bibliothèque, refusé s'il sort du dossier des enregistrements."""
+    root = library_root(kind).resolve()
+    path = (root / (rel or "")).resolve()
+    if not rel or not path.is_relative_to(root) or not path.is_file() or path.suffix.lower() not in LIBRARY_EXTS[kind]:
+        raise ResolveError(404, "Fichier introuvable dans les enregistrements")
+    return path
+
+
+def media_tags(path: Path) -> dict:
+    """Titre / artiste / album / piste / durée / pochette d'un fichier audio ou vidéo (sans échec bloquant)."""
+    import mutagen
+    try:
+        media = mutagen.File(path)
+    except Exception:
+        media = None
+    info = {"title": "", "artist": "", "album": "", "track": 0, "duration": 0, "cover": None}
+    if media is None:
+        return info
+    info["duration"] = int(getattr(media.info, "length", 0) or 0)
+    tags = media.tags
+    if not tags:
+        return info
+    first = lambda *keys: next((str(v[0] if isinstance(v, list) else getattr(v, "text", [v])[0])
+                               for k in keys if (v := tags.get(k)) is not None), "")
+    info["title"] = first("TIT2", "\xa9nam", "title")
+    info["artist"] = first("TPE1", "\xa9ART", "artist")
+    info["album"] = first("TALB", "\xa9alb", "album")
+    track = first("TRCK", "tracknumber")
+    if not track and tags.get("trkn"):
+        track = str(tags["trkn"][0][0])
+    info["track"] = int(track.split("/")[0]) if track.split("/")[0].isdigit() else 0
+    if hasattr(tags, "getall") and tags.getall("APIC"):
+        info["cover"] = tags.getall("APIC")[0].data
+    elif tags.get("covr"):
+        info["cover"] = bytes(tags["covr"][0])
+    return info
+
+
+def list_library(params: dict) -> tuple[int, dict]:
+    kind = params.get("kind")
+    root = library_root(kind)
+    items = []
+    if root.is_dir():
+        for f in root.rglob("*"):
+            if not f.is_file() or f.suffix.lower() not in LIBRARY_EXTS[kind]:
+                continue
+            rel = f.relative_to(root)
+            tags = media_tags(f)
+            items.append({"path": rel.as_posix(), "folder": rel.parent.as_posix() if rel.parent != Path(".") else "",
+                          "title": tags["title"] or ID_TAG_RE.sub("", TRACK_PREFIX_RE.sub("", f.stem)),
+                          "artist": tags["artist"], "album": tags["album"], "track": tags["track"],
+                          "duration": tags["duration"], "size": f.stat().st_size, "mtime": int(f.stat().st_mtime),
+                          "cover": bool(tags["cover"] or (f.parent / "folder.jpg").is_file())})
+    # dossiers (playlists) dans l'ordre alphabétique, titres dans l'ordre des fichiers (numérotés)
+    items.sort(key=lambda i: (i["folder"] != "", i["folder"].lower(), i["path"].lower()))
+    return 200, {"kind": kind, "dir": str(root), "items": items}
+
+
+def library_cover(params: dict) -> bytes:
+    path = library_path(params.get("kind"), params.get("path"))
+    cover = media_tags(path)["cover"]
+    if not cover and (path.parent / "folder.jpg").is_file():
+        cover = (path.parent / "folder.jpg").read_bytes()
+    if not cover:
+        raise ResolveError(404, "Pas de pochette")
+    return cover
+
+
+def delete_library(params: dict) -> dict:
+    kind = params.get("kind")
+    path = library_path(kind, params.get("path"))
+    path.unlink()
+    folder, root = path.parent, library_root(kind).resolve()
+    # playlist vidée : le dossier et ses fichiers annexes (folder.jpg, .m3u) disparaissent aussi
+    if folder != root and not any(f.suffix.lower() in LIBRARY_EXTS[kind] for f in folder.iterdir()):
+        for f in folder.iterdir():
+            if f.is_file() and f.suffix.lower() in (".jpg", ".m3u", ".m3u8"):
+                f.unlink()
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+    return {"ok": True}
+
+
+def send_file(handler: BaseHTTPRequestHandler, path: Path, mime: str) -> None:
+    """Envoi d'un fichier avec prise en charge des requêtes partielles (déplacement dans la lecture)."""
+    size = path.stat().st_size
+    start, end = 0, size - 1
+    m = re.match(r"bytes=(\d*)-(\d*)$", handler.headers.get("Range") or "")
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+        else:
+            start = max(0, size - int(m.group(2)))
+        if start > end:
+            handler.send_response(416)
+            handler.send_header("Content-Range", f"bytes */{size}")
+            handler.end_headers()
+            return
+        handler.send_response(206)
+        handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+    else:
+        handler.send_response(200)
+    handler.send_header("Content-Type", mime)
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.send_header("Content-Length", str(end - start + 1))
+    handler.end_headers()
+    try:
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(256 * 1024, left))
+                if not chunk:
+                    break
+                handler.wfile.write(chunk)
+                left -= len(chunk)
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        pass
+
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
@@ -975,7 +1114,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"jobs": jobs, "dir": CONFIG["recordings_dir"]})
             return
 
-        handlers = {"/api/stream": resolve_stream, "/api/search": search_catalog, "/api/playlist": list_playlist}
+        handlers = {"/api/stream": resolve_stream, "/api/search": search_catalog, "/api/playlist": list_playlist,
+                    "/api/library": list_library}
         if parsed.path in handlers:
             try:
                 code, payload = handlers[parsed.path](params)
@@ -984,6 +1124,24 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 code, payload = 500, {"status": "error", "error": f"Erreur interne : {exc}"}
             self._send_json(code, payload)
+            return
+
+        if parsed.path in ("/api/library/file", "/api/library/cover"):
+            try:
+                if parsed.path.endswith("file"):
+                    path = library_path(params.get("kind"), params.get("path"))
+                    send_file(self, path, LIBRARY_EXTS[params["kind"]][path.suffix.lower()])
+                    return
+                cover = library_cover(params)
+            except ResolveError as exc:
+                self._send_json(exc.status, {"status": "error", "error": str(exc)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if cover[:4] == b"\x89PNG" else "image/jpeg")
+            self.send_header("Content-Length", str(len(cover)))
+            self.send_header("Cache-Control", "max-age=3600")
+            self.end_headers()
+            self.wfile.write(cover)
             return
 
         if parsed.path == "/api/media":
@@ -1011,6 +1169,7 @@ class Handler(BaseHTTPRequestHandler):
         actions = {"/api/save": lambda: start_save(params),
                    "/api/save/playlist": lambda: start_save_list(self._read_json()),
                    "/api/save/cancel": lambda: cancel_save(params.get("id", "")),
+                   "/api/library/delete": lambda: delete_library(params),
                    "/api/recordings/open": lambda: open_recordings(params.get("kind"), params.get("id")) or {"ok": True}}
         if parsed.path in actions:
             try:
