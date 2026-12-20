@@ -357,8 +357,10 @@
         if (!res.ok) { setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data); return; }
         setHead(data);
         data.results.forEach((r) => queue.push(toItem(r)));
-        const i = queue.findIndex((q) => q.entry === entry);
-        playAt(i < 0 ? 0 : i);
+        const byIndex = parseInt(params.get("index"), 10) - 1;
+        const found = queue.findIndex((q) => q.entry === entry);
+        const i = found >= 0 ? found : (byIndex >= 0 && byIndex < queue.length ? byIndex : 0);
+        playAt(i);
       } catch (err) {
         setStatus(`Échec : ${err.message}`, true);
       }
@@ -486,21 +488,49 @@
     return qs;
   }
 
+  // flux résolus à l'avance (suivant / précédent) pour un changement de vidéo quasi instantané
+  const prefetched = new Map();
+  let playSeq = 0;
+
+  async function requestStream(item, skipDirect) {
+    const res = await fetch("/api/stream?" + buildQuery(item.entry, skipDirect));
+    return { res, data: await res.json() };
+  }
+
+  function prefetch(i) {
+    const item = queue[i];
+    if (!item || prefetched.has(item.entry)) return;
+    if (prefetched.size >= 3) prefetched.delete(prefetched.keys().next().value);
+    const p = requestStream(item, false);
+    prefetched.set(item.entry, p);
+    p.then((r) => { if (!r.res.ok) prefetched.delete(item.entry); }, () => prefetched.delete(item.entry));
+  }
+
   async function playAt(i, skipDirect = false) {
     const item = queue[i];
     if (!item) return;
+    const seq = ++playSeq;
     current = i;
     if (isWatch) {
       const qs = new URLSearchParams({ v: item.entry });
-      if (listId) qs.set("list", listId);
+      if (listId) { qs.set("list", listId); qs.set("index", i + 1); }
       if (params.get("provider")) qs.set("provider", params.get("provider"));
       history.replaceState(null, "", "/watch?" + qs);
     }
+    // retour visuel immédiat : l'ancienne lecture s'arrête et les infos connues s'affichent
+    stopSplit();
+    stopMse();
+    player.pause();
+    player.poster = item.thumbnail || "";
+    showMeta(item);
     renderQueue();
     setStatus("Résolution du flux…");
     try {
-      const res = await fetch("/api/stream?" + buildQuery(item.entry, skipDirect));
-      const data = await res.json();
+      const cached = !skipDirect && prefetched.get(item.entry);
+      if (cached) prefetched.delete(item.entry);
+      let { res, data } = await (cached || requestStream(item, skipDirect));
+      if (!res.ok && cached) ({ res, data } = await requestStream(item, skipDirect));
+      if (seq !== playSeq) return;
       if (!res.ok || !data.url) {
         setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
         return;
@@ -513,8 +543,10 @@
       showMeta(item);
       startPlayback(data);
       setStatus(`Lecture (${data.source}${data.mode ? ", " + data.mode : ""}) ${data.qualityLabel || ""} ${data.mimeType || ""}`);
+      prefetch(i + 1);
+      prefetch(i - 1);
     } catch (err) {
-      setStatus(`Échec : ${err.message}`, true);
+      if (seq === playSeq) setStatus(`Échec : ${err.message}`, true);
     }
   }
 
