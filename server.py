@@ -344,7 +344,7 @@ def patch_duration(chunk: bytes, duration: float | None) -> bytes:
     data = bytearray(chunk)
 
     def put(off: int, length: int, ticks: int) -> None:
-        if off + length <= len(data):
+        if off + length <= len(data) and 0 <= ticks < 1 << (8 * length):
             data[off:off + length] = ticks.to_bytes(length, "big")
 
     movie_ts = 0
