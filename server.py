@@ -751,6 +751,12 @@ def main() -> None:
     CONFIG["use_fallback"] = str(args.fallback).strip().lower() not in ("0", "false", "non", "no", "off")
     data_dir = Path(args.data_dir) if args.data_dir else APP_DIR / "data"
     CONFIG["data_dir"] = str(data_dir if data_dir.is_absolute() else APP_DIR / data_dir)
+    for name, default in STORE_NAMES.items():  # fichiers de données créés dès le premier lancement
+        if not store_path(name).exists():
+            try:
+                store_write(name, default)
+            except OSError:
+                pass
 
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
