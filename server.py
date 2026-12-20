@@ -441,16 +441,74 @@ def search_catalog(params: dict) -> tuple[int, dict]:
     if not query:
         raise ResolveError(400, "Requête de recherche vide")
     name, prof = resolve_provider(params.get("provider") or params.get("domain"), None)
-    prefix = prof.get("search_prefix")
-    module = CONFIG["fallback_module"]
-    if not prefix or not module:
-        raise ResolveError(501, "Recherche non disponible pour ce provider (search_prefix / résolveur de repli)")
     try:
         limit = min(40, max(1, int(params.get("limit", "20"))))
     except ValueError:
         limit = 20
-    cmd = [sys.executable, "-m", module, "--flat-playlist", "--dump-single-json", "--no-warnings",
-           f"{prefix}{limit}:{query}"]
+    kind = "playlist" if params.get("type") == "playlist" else "video"
+    if kind == "playlist":
+        template = prof.get("playlist_search_url")
+        if not template:
+            raise ResolveError(501, "Recherche de playlists non disponible pour ce provider (playlist_search_url)")
+        target = template.replace("{query}", urllib.parse.quote_plus(query))
+        extra = ["--playlist-end", str(limit)]
+    else:
+        prefix = prof.get("search_prefix")
+        if not prefix:
+            raise ResolveError(501, "Recherche non disponible pour ce provider (search_prefix)")
+        target, extra = f"{prefix}{limit}:{query}", []
+    info = run_catalog_cmd(target, extra)
+    results = []
+    for e in info.get("entries") or []:
+        if not e or not e.get("id"):
+            continue
+        is_list = "list=" in str(e.get("url") or "") or e.get("_type") == "playlist" or str(e["id"]).startswith("PL")
+        if kind == "playlist" and not is_list:
+            continue
+        if kind == "video" and len(str(e["id"])) != 11:  # écarte chaînes et listes
+            continue
+        results.append(catalog_entry(e))
+    return 200, {"provider": name, "query": query, "type": kind, "results": results}
+
+
+def catalog_entry(e: dict) -> dict:
+    thumbs = e.get("thumbnails") or []
+    return {
+        "id": e["id"], "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
+        "views": e.get("view_count"), "duration": e.get("duration"), "count": e.get("playlist_count"),
+        "thumbnail": e.get("thumbnail") or (thumbs[-1].get("url") if thumbs else None),
+        "url": e.get("url") or e.get("webpage_url"),
+    }
+
+
+def list_playlist(params: dict) -> tuple[int, dict]:
+    raw = (params.get("list") or params.get("url") or "").strip()
+    if not raw:
+        raise ResolveError(400, "Playlist manquante (paramètre list)")
+    name, prof = resolve_provider(params.get("provider") or params.get("domain"),
+                                  raw if raw.lower().startswith("http") else None)
+    list_id = raw
+    if raw.lower().startswith("http"):
+        found = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("list")
+        if not found:
+            raise ResolveError(400, "Aucun identifiant de playlist dans l'URL")
+        list_id = found[0]
+    template = prof.get("playlist_url")
+    if not template:
+        raise ResolveError(501, "Playlists non disponibles pour ce provider (playlist_url)")
+    info = run_catalog_cmd(template.replace("{id}", urllib.parse.quote(list_id)), [])
+    items = [catalog_entry(e) for e in info.get("entries") or [] if e and e.get("id") and len(str(e["id"])) == 11]
+    if not items:
+        raise ResolveError(404, "Playlist vide ou inaccessible")
+    return 200, {"provider": name, "id": list_id, "title": info.get("title"),
+                 "channel": info.get("channel") or info.get("uploader"), "results": items}
+
+
+def run_catalog_cmd(target: str, extra: list) -> dict:
+    module = CONFIG["fallback_module"]
+    if not module:
+        raise ResolveError(501, "Aucun résolveur de repli configuré (--fallback-module / FALLBACK_MODULE)")
+    cmd = [sys.executable, "-m", module, "--flat-playlist", "--dump-single-json", "--no-warnings", *extra, target]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env=os.environ.copy(), timeout=CONFIG["fallback_timeout"])
@@ -464,18 +522,7 @@ def search_catalog(params: dict) -> tuple[int, dict]:
         info = json.loads(proc.stdout)
     except ValueError as exc:
         raise ResolveError(502, "Sortie JSON invalide de la recherche") from exc
-    results = []
-    for e in info.get("entries") or []:
-        if not e or not e.get("id") or len(str(e["id"])) != 11:  # écarte chaînes et listes
-            continue
-        thumbs = e.get("thumbnails") or []
-        results.append({
-            "id": e["id"], "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
-            "views": e.get("view_count"), "duration": e.get("duration"),
-            "thumbnail": e.get("thumbnail") or (thumbs[-1].get("url") if thumbs else None),
-            "url": e.get("url") or e.get("webpage_url"),
-        })
-    return 200, {"provider": name, "query": query, "results": results}
+    return info
 
 
 # ---------------------------------------------------------------- HTTP
@@ -490,9 +537,10 @@ class Handler(BaseHTTPRequestHandler):
                 {"name": n, "hosts": p.get("hosts", [])} for n, p in CONFIG["providers"].items()]})
             return
 
-        if parsed.path in ("/api/stream", "/api/search"):
+        handlers = {"/api/stream": resolve_stream, "/api/search": search_catalog, "/api/playlist": list_playlist}
+        if parsed.path in handlers:
             try:
-                code, payload = (search_catalog if parsed.path == "/api/search" else resolve_stream)(params)
+                code, payload = handlers[parsed.path](params)
             except ResolveError as exc:
                 code, payload = exc.status, {"status": "error", "error": str(exc), **exc.details}
             except Exception as exc:

@@ -29,7 +29,19 @@
     main { display: grid; grid-template-columns: minmax(0, 1fr) 402px; gap: 24px; max-width: 1754px; margin: 0 auto; padding: 24px 24px 48px; }
     @media (max-width: 1000px) { main { grid-template-columns: 1fr; padding: 0 0 32px; } .brand, .tools { min-width: 0; } .brand span { display: none; } }
     .primary { min-width: 0; }
-    .screen { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+    .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+    .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border: 0; border-radius: 50%;
+      background: rgba(0,0,0,.6); display: grid; place-items: center; opacity: 0; transition: opacity .2s; }
+    .nav.l { left: 16px; } .nav.r { right: 16px; }
+    .nav svg { width: 28px; height: 28px; fill: #fff; }
+    .screen:hover .nav, .nav:focus-visible { opacity: 1; }
+    .nav:hover { background: rgba(0,0,0,.85); }
+    .nav:disabled { display: none; }
+    .listhead { padding: 0 0 12px; }
+    .listhead .lt { font-size: 16px; font-weight: 500; }
+    .listhead .lc { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+    .listhead .row { display: flex; gap: 8px; }
+    .badge { position: absolute; right: 0; top: 0; bottom: 0; width: 40%; background: rgba(0,0,0,.8); display: grid; place-items: center; text-align: center; font-size: 12px; font-weight: 500; }
     video { width: 100%; height: 100%; display: block; background: #000; }
     h1 { margin: 12px 0 0; font-size: 20px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
     .owner { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
@@ -114,7 +126,10 @@
 
 <main>
   <section class="primary">
-    <div class="screen"><video id="player" controls autoplay playsinline></video></div>
+    <div class="screen"><video id="player" controls autoplay playsinline></video>
+      <button id="prev" class="nav l" type="button" title="Précédent (Maj+P)" aria-label="Précédent" hidden><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+      <button id="next" class="nav r" type="button" title="Suivant (Maj+N)" aria-label="Suivant" hidden><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    </div>
     <h1 id="title">Colle une URL ou un identifiant pour commencer</h1>
     <div class="owner" id="owner" hidden>
       <div class="avatar" id="avatar"></div>
@@ -136,7 +151,9 @@
     <pre id="details" hidden></pre>
   </section>
   <aside class="side">
+    <div class="chips"><button class="chip" type="button" id="kindVideo">Vidéos</button><button class="chip on" type="button" id="kindPlaylist">Playlists</button></div>
     <div class="chips"><button class="chip on" type="button" id="chipResults">Résultats</button><button class="chip" type="button" id="chipQueue">File d'attente</button></div>
+    <div id="listhead" class="listhead" hidden></div>
     <div id="results"><div class="empty">Tape une recherche ou colle une URL.</div></div>
     <div id="queue" hidden><div class="empty">La file est vide.</div></div>
   </aside>
@@ -236,21 +253,22 @@
   $("chipQueue").onclick = () => showTab("queue");
   $("chipResults").onclick = () => showTab("results");
 
-  function renderResults(list) {
+  let lastResults = null, searchKind = "playlist", lastQuery = "";
+  const toItem = (r) => ({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
+                           duration: r.duration, thumbnail: r.thumbnail });
+
+  function renderResults(list, kind, onPick) {
+    lastResults = { list, kind, onPick };
     const box = $("results");
     box.replaceChildren();
     if (!list.length) {
       box.innerHTML = '<div class="empty">Aucun résultat.</div>';
       return;
     }
-    for (const r of list) {
+    list.forEach((r, idx) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.onclick = () => {
-        queue.push({ entry: r.id, label: r.title || r.id, channel: r.channel, views: r.views,
-                     duration: r.duration, thumbnail: r.thumbnail });
-        playAt(queue.length - 1);
-      };
+      card.onclick = () => onPick(r, idx);
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (r.thumbnail) thumb.style.backgroundImage = `url("${r.thumbnail}")`;
@@ -268,19 +286,84 @@
       const c = document.createElement("div");
       c.className = "c";
       c.style.whiteSpace = "pre-line";
-      c.textContent = [r.channel, fmtViews(r.views)].filter(Boolean).join("\n");
+      c.textContent = kind === "playlist"
+        ? [r.channel, "Playlist"].filter(Boolean).join("\n")
+        : [r.channel, fmtViews(r.views)].filter(Boolean).join("\n");
       info.append(t, c);
+      if (kind === "playlist") {
+        const b = document.createElement("div");
+        b.className = "badge";
+        b.textContent = "▶ PLAYLIST";
+        thumb.append(b);
+      }
       card.append(thumb, info);
       box.append(card);
+    });
+  }
+
+  const playItems = (items, i) => {
+    queue.length = 0;
+    items.forEach((r) => queue.push(toItem(r)));
+    playAt(i);
+  };
+
+  function setHead(data) {
+    const h = $("listhead");
+    h.hidden = !data;
+    h.replaceChildren();
+    if (!data) return;
+    const t = document.createElement("div");
+    t.className = "lt";
+    t.textContent = data.title || "Playlist";
+    const c = document.createElement("div");
+    c.className = "lc";
+    c.textContent = [data.channel, `${data.results.length} vidéos`].filter(Boolean).join(" • ");
+    const row = document.createElement("div");
+    row.className = "row";
+    const mk = (label, fn) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = label; b.onclick = fn; row.append(b); };
+    mk("▶ Tout lire", () => playItems(data.results, 0));
+    mk("Mélanger", () => playItems([...data.results].sort(() => Math.random() - .5), 0));
+    mk("+ File", () => { data.results.forEach((r) => queue.push(toItem(r))); renderQueue(); toast("Playlist ajoutée à la file"); });
+    if (lastQuery) mk("← Retour", () => { setHead(null); search(lastQuery); });
+    h.append(t, c, row);
+  }
+
+  async function openPlaylist(id, startVideo) {
+    showTab("results");
+    setHead(null);
+    $("results").innerHTML = '<div class="empty">Chargement de la playlist…</div>';
+    setStatus("Chargement de la playlist…");
+    try {
+      const qs = new URLSearchParams({ list: id });
+      if ($("provider").value) qs.set("provider", $("provider").value);
+      const res = await fetch("/api/playlist?" + qs);
+      const data = await res.json();
+      if (!res.ok) {
+        $("results").innerHTML = "";
+        setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
+        return;
+      }
+      setHead(data);
+      renderResults(data.results, "video", (r, i) => playItems(data.results, i));
+      setStatus(`Playlist « ${data.title || id} » : ${data.results.length} vidéos`);
+      if (startVideo !== undefined) {
+        const i = data.results.findIndex((r) => r.id === startVideo);
+        playItems(data.results, i < 0 ? 0 : i);
+      }
+    } catch (err) {
+      $("results").innerHTML = "";
+      setStatus(`Échec : ${err.message}`, true);
     }
   }
 
   async function search(q) {
+    lastQuery = q;
     showTab("results");
+    setHead(null);
     $("results").innerHTML = '<div class="empty">Recherche en cours…</div>';
     setStatus("Recherche…");
     try {
-      const qs = new URLSearchParams({ q });
+      const qs = new URLSearchParams({ q, type: searchKind });
       if ($("provider").value) qs.set("provider", $("provider").value);
       const res = await fetch("/api/search?" + qs);
       const data = await res.json();
@@ -289,7 +372,9 @@
         setStatus(`Échec : ${data.error || "HTTP " + res.status}`, true, data);
         return;
       }
-      renderResults(data.results);
+      renderResults(data.results, searchKind, searchKind === "playlist"
+        ? (r) => openPlaylist(r.id)
+        : (r) => { queue.push(toItem(r)); playAt(queue.length - 1); });
       setStatus(`${data.results.length} résultat(s) pour « ${q} »`);
     } catch (err) {
       $("results").innerHTML = "";
@@ -297,9 +382,38 @@
     }
   }
 
+  function setKind(k) {
+    searchKind = k;
+    $("kindVideo").classList.toggle("on", k === "video");
+    $("kindPlaylist").classList.toggle("on", k === "playlist");
+    if (lastQuery) search(lastQuery);
+  }
+  $("kindVideo").onclick = () => setKind("video");
+  $("kindPlaylist").onclick = () => setKind("playlist");
+
   const looksLikeTarget = (s) => /^https?:\/\//i.test(s) || /^[\w-]{11}$/.test(s);
 
+  // lecteur : précédent / suivant (bouton, raccourcis Maj+P / Maj+N, touches média)
+  function updateNav() {
+    $("prev").hidden = $("next").hidden = queue.length < 2;
+    $("prev").disabled = current <= 0;
+    $("next").disabled = current < 0 || current >= queue.length - 1;
+  }
+  const goPrev = () => { if (current > 0) playAt(current - 1); };
+  const goNext = () => { if (current + 1 < queue.length) playAt(current + 1); };
+  $("prev").onclick = goPrev;
+  $("next").onclick = goNext;
+  document.addEventListener("keydown", (e) => {
+    if (!e.shiftKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (e.key === "N") goNext(); else if (e.key === "P") goPrev();
+  });
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.setActionHandler("previoustrack", goPrev);
+    navigator.mediaSession.setActionHandler("nexttrack", goNext);
+  }
+
   function renderQueue() {
+    updateNav();
     queueEl.replaceChildren();
     if (!queue.length) {
       const empty = document.createElement("div");
@@ -545,6 +659,11 @@
   $("play").onclick = () => {
     const v = $("entry").value.trim();
     if (!v) return;
+    if (/^https?:\/\//i.test(v)) {
+      let q = null;
+      try { q = new URL(v).searchParams; } catch (e) { /* URL invalide : traitée comme une cible directe */ }
+      if (q && q.get("list")) { openPlaylist(q.get("list"), q.get("v") || undefined); return; }
+    }
     if (looksLikeTarget(v)) { const i = enqueue(); if (i >= 0) playAt(i); }
     else search(v);
   };
