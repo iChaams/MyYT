@@ -959,7 +959,9 @@ LIBRARY_EXTS = {"audio": {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "a
                           ".flac": "audio/flac", ".wav": "audio/wav"},
                 "video": {".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
                           ".mov": "video/quicktime"}}
-ID_TAG_RE = re.compile(r"\s*\[[\w-]{6,}\]$")
+ID_TAG_RE = re.compile(r"\s*\[([\w-]{6,})\]$")
+SIDE_COVER_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+REMOTE_COVERS: dict[str, bytes | None] = {}
 
 
 def library_root(kind: str | None) -> Path:
@@ -1021,17 +1023,43 @@ def list_library(params: dict) -> tuple[int, dict]:
                           "title": tags["title"] or ID_TAG_RE.sub("", TRACK_PREFIX_RE.sub("", f.stem)),
                           "artist": tags["artist"], "album": tags["album"], "track": tags["track"],
                           "duration": tags["duration"], "size": f.stat().st_size, "mtime": int(f.stat().st_mtime),
-                          "cover": bool(tags["cover"] or (f.parent / "folder.jpg").is_file())})
+                          "cover": bool(tags["cover"] or side_cover(f) or ID_TAG_RE.search(f.stem))})
     # dossiers (playlists) dans l'ordre alphabétique, titres dans l'ordre des fichiers (numérotés)
     items.sort(key=lambda i: (i["folder"] != "", i["folder"].lower(), i["path"].lower()))
     return 200, {"kind": kind, "dir": str(root), "items": items}
 
 
+def side_cover(path: Path) -> Path | None:
+    """Image posée à côté du fichier (même nom), sinon pochette du dossier."""
+    for ext in SIDE_COVER_EXTS:
+        if (img := path.with_suffix(ext)).is_file():
+            return img
+    folder = path.parent / "folder.jpg"
+    return folder if folder.is_file() else None
+
+
+def remote_cover(content_id: str) -> bytes | None:
+    """Vignette du catalogue retrouvée grâce à l'identifiant inscrit dans le nom du fichier (mise en cache)."""
+    if content_id not in REMOTE_COVERS:
+        prof = CONFIG["providers"][CONFIG["default"]]
+        template = prof.get("thumbnail_url")
+        data = None
+        if template:
+            try:
+                data = http_request(template.format(id=content_id), prof.get("headers", {}), timeout=8)
+            except ResolveError:
+                return None  # hors ligne : nouvel essai au prochain affichage
+        REMOTE_COVERS[content_id] = data
+    return REMOTE_COVERS[content_id]
+
+
 def library_cover(params: dict) -> bytes:
     path = library_path(params.get("kind"), params.get("path"))
     cover = media_tags(path)["cover"]
-    if not cover and (path.parent / "folder.jpg").is_file():
-        cover = (path.parent / "folder.jpg").read_bytes()
+    if not cover and (img := side_cover(path)):
+        cover = img.read_bytes()
+    if not cover and (m := ID_TAG_RE.search(path.stem)):
+        cover = remote_cover(m.group(1))
     if not cover:
         raise ResolveError(404, "Pas de pochette")
     return cover
@@ -1041,6 +1069,8 @@ def delete_library(params: dict) -> dict:
     kind = params.get("kind")
     path = library_path(kind, params.get("path"))
     path.unlink()
+    for ext in SIDE_COVER_EXTS:
+        path.with_suffix(ext).unlink(missing_ok=True)
     folder, root = path.parent, library_root(kind).resolve()
     # playlist vidée : le dossier et ses fichiers annexes (folder.jpg, .m3u) disparaissent aussi
     if folder != root and not any(f.suffix.lower() in LIBRARY_EXTS[kind] for f in folder.iterdir()):

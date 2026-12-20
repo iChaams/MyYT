@@ -11,6 +11,7 @@
       "playlist_search_url": "https://www.youtube.com/results?search_query={query}&sp=EgIQAw%253D%253D",
       "playlist_url": "https://www.youtube.com/playlist?list={id}",
       "id_param": "v",
+      "thumbnail_url": "https://i.ytimg.com/vi/{id}/mqdefault.jpg",
       "id_patterns": [
         "^https?://youtu\\.be/([\\w-]{6,})",
         "^https?://[^/]+/(?:embed|shorts|live)/([\\w-]{6,})"
